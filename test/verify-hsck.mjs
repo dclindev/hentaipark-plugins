@@ -183,7 +183,7 @@ await check('清单与脚本一致（index.json）', () => {
   assert(entry.version === manifest.version, 'version 不一致');
   assert(entry.sha256 === sha256(code), 'sha256 未同步：node tools/build-index.mjs');
   assert(entry.apiVersion === 2, 'apiVersion 必须是 2');
-  assert(entry.file === `assets/sources/${manifest.key}.js`, 'file 必须指向 assets/sources/<key>.js');
+  assert(entry.file === `sources/${manifest.key}.js`, 'file 必须指向 sources/<key>.js');
 });
 
 for (const c of checks) console.log(`${c.ok ? '✔' : '✘'} ${c.name}${c.ok ? '' : '\n    ' + c.detail}`);

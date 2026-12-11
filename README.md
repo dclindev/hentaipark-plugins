@@ -1,4 +1,4 @@
-# HentaiPark 第三方插件仓库（个人维护）
+﻿# HentaiPark 第三方插件仓库（个人维护）
 
 这是 [twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park) 的**第三方站点插件仓库**，独立于官方主仓维护。
 
@@ -18,13 +18,12 @@ https://dclindev.github.io/hentaipark-plugins/index.json
 
 仓库主页：<https://github.com/dclindev/hentaipark-plugins>
 
-
 ## 安装
 
 1. App：**我的 → 站点 → 添加站点**；
 2. 粘贴上面的 `index.json` 地址 → 下一步；
 3. 列表里选插件 → 安装 → 在「信任并安装」对话框里核对标识、版本、声明域名、SHA-256；
-4. 单脚本也可以直接装：把 `<raw 地址>/assets/sources/hsck.js` 贴进去，效果一样（只是没有仓库级更新提示）。
+4. 单脚本也可以直接装：把 `https://raw.githubusercontent.com/dclindev/hentaipark-plugins/main/sources/hsck.js` 贴进去，效果一样（只是没有仓库级更新提示）。
 
 ## 插件
 
@@ -32,20 +31,18 @@ https://dclindev.github.io/hentaipark-plugins/index.json
 | --- | --- | --- | --- | --- | --- |
 | `hsck` | 黄色仓库 | video / adult | 0.0.4 | 0.13.6 | 苹果CMS V10 + 首涂模板（`hsck.net` 及轮换镜像）。8 个叶子分类 + 最近更新、搜索、详情、原生 HLS 播放；`vod_pic` 的 `IP:8443` 封面自动改写到播放 CDN 主机；镜像自动探活并记忆，无设置项 |
 
-站点结构勘察、已验证/未验证清单见 [docs/hsck-验证报告.md](docs/hsck-验证报告.md)。
-
 ## 目录
 
 ```
-index.json                 仓库索引（App 入口，tools/build-index.mjs 生成）
-assets/sources/hsck.js     发布副本，App 实际下载的文件
-sources/hsck.js            源码（手写在这里）
-tools/build-index.mjs      同步副本 + 重写索引（--check 只校验）
-tools/manifest.mjs         隔离 context 读 manifest（不联网、不执行方法）
-test/verify-hsck.mjs       离线逻辑验证 18 项（不联网、无 DOM）
-test/dom-hsck.html         选择器回归页
-docs/hsck-验证报告.md        站点勘察与实现记录
+index.json              仓库索引（App 入口，tools/build-index.mjs 生成）
+sources/hsck.js         插件脚本（App 直接下载这个文件，索引的 file 就指向它）
+tools/build-index.mjs   重写索引 / --check 校验
+tools/manifest.mjs      隔离 context 读 manifest（不联网、不执行方法）
+test/verify-hsck.mjs    离线逻辑验证 18 项（不联网、无 DOM）
+.gitattributes          禁 CRLF 转换，保证 sha256 不漂
 ```
+
+一个插件一个文件，索引直接指向 `sources/<key>.js`，没有发布副本这一步。
 
 ## 维护流程
 
@@ -53,7 +50,7 @@ docs/hsck-验证报告.md        站点勘察与实现记录
 
 ```powershell
 # 1) 改 sources/hsck.js，manifest.version 0.0.x → 0.0.x+1
-# 2) 重建索引（同步 assets/sources/ + 重写 sha256/version）
+# 2) 重建索引（重写 version 与 sha256）
 node tools/build-index.mjs
 # 3) 自检
 node tools/build-index.mjs --check
@@ -62,14 +59,14 @@ node test/verify-hsck.mjs
 git add -A; git commit -m "hsck 0.0.x: ..."; git push
 ```
 
-CI 里跑 `node tools/build-index.mjs --check` 就能拦住「改了脚本忘了同步 sha256/版本」这类事故。
-`--check` 会校验：文件名 = `<key>.js`、key/version 格式、type/category 白名单、副本与源码逐字节一致、index.json 与 sources 完全同步。
+`--check` 会校验：文件名 = `<key>.js`、key/version 格式、type/category 白名单、`file` 指向的文件存在、index.json 与 sources 完全同步（版本 + sha256 + 排序）。
+CI 里跑它就能拦住「改了脚本忘了重建索引」这类事故。
 
 ## 约定
 
-- 一个插件一个文件，`sources/<key>.js`，`Park.register({...})` 自包含，不依赖任何本地构建产物；
-- 索引里的 `file` 固定是 `assets/sources/<key>.js`；
-- 脚本不写死站点规则以外的东西：不改界面、不改播放器逻辑（那是 fork 本体的事）；
+- 一个插件一个文件，`sources/<key>.js`，`Park.register({...})` 自包含；
+- 索引里的 `file` 固定是 `sources/<key>.js`；
+- 脚本只写站点规则相关的东西：不改界面、不改播放器逻辑（那是 fork 本体的事）；
 - 只发布我能在真机上复验的站点；站点长期挂掉就撤条目，不保留死链；
 - 不收录他人的插件脚本副本。
 
@@ -77,4 +74,4 @@ CI 里跑 `node tools/build-index.mjs --check` 就能拦住「改了脚本忘了
 
 - 内容来自第三方站点，插件按 `apiVersion: 2` 运行在独立无界面 WebView + 独立 Cookie 罐里。
 - 本仓库内容仅供成年人在其所在地区合法的前提下使用；应用本身也要求 18+ 确认。
-- 工作区不是官方仓的分支，也不会向后兼容官方内部的任何非公开约定。
+- 本仓库不是官方仓的分支，也不依赖官方内部的任何非公开约定。
