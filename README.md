@@ -29,7 +29,7 @@ https://dclindev.github.io/hentaipark-plugins/index.json
 
 | key | 名称 | 类型 | 版本 | 最低应用 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| `hsck` | 黄色仓库 | video / adult | 0.0.6 | 0.13.6 | 苹果CMS V10 + 首涂模板。8 个叶子分类 + 最近更新、搜索、详情、原生 HLS 播放；`vod_pic` 的 `IP:8443` 封面自动改写到播放 CDN 主机；镜像自动探活并记忆，**镜像家族内换号自动跟随 30x 跳转（最多三跳，0.0.6 起认 `hsck.cc` / `hscangku.com` 等家族）**，无设置项 |
+| `hsck` | 黄色仓库 | video / adult | 0.0.7 | 0.13.6 | 苹果CMS V10 + 首涂模板。8 个叶子分类 + 最近更新、搜索、详情、原生 HLS 播放；`vod_pic` 的 `IP:8443` 封面自动改写到播放 CDN 主机；镜像自动探活并记忆，**镜像家族内换号自动跟随 30x 跳转（最多三跳，认 `hsck.cc` / `hscangku.com` 等家族）**；媒体权限固定声明 `hsck.net`（0.0.7 修复「站点没有声明有效的媒体权限」），无设置项 |
 
 ## 目录
 
@@ -39,7 +39,7 @@ sources/hsck.js         插件脚本（App 直接下载这个文件，索引的 
 tools/build-index.mjs   重写索引 / --check 校验
 tools/probe.mjs         端到端探活（真实网络跑插件本体）
 tools/manifest.mjs      隔离 context 读 manifest（不联网、不执行方法）
-test/verify-hsck.mjs    离线逻辑验证 21 项（不联网、无 DOM）
+test/verify-hsck.mjs    离线逻辑验证 24 项（不联网、无 DOM）
 .gitattributes          禁 CRLF 转换，保证 sha256 不漂
 ```
 
@@ -62,7 +62,9 @@ git add -A; git commit -m "hsck 0.0.x: ..."; git push
 ```
 
 `--check` 会校验：文件名 = `<key>.js`、key/version 格式、type/category 白名单、`file` 指向的文件存在、index.json 与 sources 完全同步（版本 + sha256 + 排序）。
-`node tools/probe.mjs` 会真连站点跑一遍：镜像探活 → 首页 → 分类分页 → 搜索 → 详情 → 播放直链 → 封面 → m3u8，**全绿才发版**；站点换域名时先跑它，比在手机上撞「无法访问」快。
+`node tools/probe.mjs` 会真连站点跑一遍：镜像探活 → 首页 → 分类分页 → 搜索 → 详情 → 播放直链 → 媒体权限 → 封面 → m3u8，**全绿才发版**；站点换域名时先跑它，比在手机上撞「无法访问」快。
+
+媒体权限有一条容易踩的规则：App 原生播放器要求 `media.origin` 和 `videos()` 返回的 `Referer` 都落在 `manifest.domains` 内。镜像地址（如 `444.009hsck.cc`，注册域是 `009hsck.cc`）不在声明域里，写进去手机上只会报「站点没有声明有效的媒体权限」。所以权限与 Referer 固定用稳定主域 `https://hsck.net`，实际媒体地址交给 `media.scope: 'session'` 逐跳授权；`verify-hsck.mjs` 和 `probe.mjs` 都会校验这一点。
 
 CI 里跑 `--check` 就能拦住「改了脚本忘了重建索引」这类事故。
 

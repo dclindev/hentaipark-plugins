@@ -69,6 +69,13 @@ const http = {
 const ctx = { ...manifest, _base: '', store, http, log: (entry) => logs.push(entry) };
 
 const results = [];
+const belongs = (host, list) => list.some((entry) => {
+  const wildcard = entry.startsWith('*.');
+  const domain = entry.replace(/^\*\./, '');
+  return wildcard
+    ? host.endsWith(`.${domain}`) && host.split('.').length === domain.split('.').length + 1
+    : host === domain || host.endsWith(`.${domain}`);
+});
 async function step(label, fn) {
   const started = Date.now();
   try {
@@ -124,12 +131,29 @@ const detail = await step(`详情 id=${pickId}`, async () => {
 });
 
 let mediaUrl = '';
+let mediaReferer = '';
 await step('播放直链', async () => {
   const list = await ctx.videos(pickId);
   const first = list[0];
   if (!first) throw new Error('没有可播地址');
   mediaUrl = first.url;
+  mediaReferer = first.headers?.Referer ?? first.headers?.referer ?? '';
   return `${first.format || 'unknown'} ${new URL(first.url).host}`;
+});
+
+/* 这一项直接照 App 原生播放器的规则校验：origin 和 Referer 必须落在 manifest.domains 内，
+   否则手机上只会看到“站点没有声明有效的媒体权限”，接口再通也放不了。 */
+await step('媒体权限（App 原生播放器规则）', async () => {
+  const media = manifest.media || {};
+  if (media.mode !== 'native' || media.scope !== 'session') {
+    throw new Error(`media 应为 native + session，实际 ${media.mode}/${media.scope}`);
+  }
+  const origin = new URL(media.origin).hostname;
+  if (!belongs(origin, manifest.domains)) throw new Error(`media.origin=${origin} 不在 domains 内`);
+  if (!mediaReferer) throw new Error('videos() 没有返回 Referer');
+  const refererHost = new URL(mediaReferer).hostname;
+  if (!belongs(refererHost, manifest.domains)) throw new Error(`Referer=${mediaReferer} 不在 domains 内`);
+  return `origin=${origin}，Referer=${refererHost}`;
 });
 
 if (detail) {
@@ -145,7 +169,7 @@ if (detail) {
 
 if (mediaUrl) {
   await step('m3u8 可取', async () => {
-    const res = await http.get(mediaUrl, { headers: { Referer: `${baseOrigin}/` }, timeout: 20000 });
+    const res = await http.get(mediaUrl, { headers: mediaReferer ? {Referer: mediaReferer} : {}, timeout: 20000 });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const head = res.text().split('\n')[0].trim();
     if (!head.startsWith('#EXTM3U')) throw new Error('不是 m3u8 内容');

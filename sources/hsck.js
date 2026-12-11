@@ -6,17 +6,27 @@
  *   ac=detail&pg=N&wd=词    搜索
  *   ac=detail&ids=ID        单条详情
  *
+ * 媒体权限：App 的原生播放器只接受「声明域内」的 media.origin，并且
+ * videos() 里的 Referer 也必须落在 domains（或 media.referrerDomains）内，
+ * 否则直接报“站点没有声明有效的媒体权限”。站点镜像会在家族内换号
+ * （444.009hsck.cc → 444.010hsck.cc），带编号的镜像地址不能写进权限声明。
+ * 因此权限与 Referer 固定用稳定主域 https://hsck.net；真正的媒体地址交给
+ * scope: 'session' 按当次接口返回的 URL 逐跳授权（实测 CDN 不校验 Referer）。
+ *
  * 封面坑：站点 vod_pic 指向 https://23.225.11.173:8443/...（IP + 8443），
  * 而播放地址在 https://t36.cdn2020.com/video/m3u8/<日期>/<hash>/index.m3u8。
  * 同一个 hash 目录下的 vod.jpg 在 CDN 域名上是可取的（实测 200 image/jpeg），
  * 所以 /video/ 开头的图改写到播放地址的主机上，其余保持原样。
  */
+const SITE = 'https://hsck.net';
+
 Park.register({
   i18n: {
     'zh-Hant': {
       '黄色仓库聚合视频，支持分类、搜索与原生播放': '黃色倉庫聚合影片，支援分類、搜尋與原生播放',
       '站点返回 HTTP {status}': '站點返回 HTTP {status}',
       '接口数据无效': '介面資料無效',
+      '内容不存在': '內容不存在',
       '未找到作品': '找不到作品',
       '站点未返回播放地址 {reason}': '站點未返回播放位址 {reason}',
       '作品编号无效': '作品編號無效',
@@ -28,6 +38,7 @@ Park.register({
       '黄色仓库聚合视频，支持分类、搜索与原生播放': '黄色倉庫の動画まとめ。カテゴリ・検索・ネイティブ再生に対応',
       '站点返回 HTTP {status}': 'サイトが HTTP {status} を返しました',
       '接口数据无效': 'API のデータが無効です',
+      '内容不存在': 'コンテンツが見つかりません',
       '未找到作品': '作品が見つかりません',
       '站点未返回播放地址 {reason}': 'サイトが再生 URL を返しませんでした {reason}',
       '作品编号无效': '作品 ID が無効です',
@@ -39,6 +50,7 @@ Park.register({
       '黄色仓库聚合视频，支持分类、搜索与原生播放': '황색창고 동영상 모음, 카테고리·검색·기본 재생 지원',
       '站点返回 HTTP {status}': '사이트가 HTTP {status}를 반환했습니다',
       '接口数据无效': 'API 데이터가 올바르지 않습니다',
+      '内容不存在': '콘텐츠를 찾을 수 없습니다',
       '未找到作品': '작품을 찾지 못했습니다',
       '站点未返回播放地址 {reason}': '사이트가 재생 주소를 반환하지 않았습니다 {reason}',
       '作品编号无效': '작품 번호가 올바르지 않습니다',
@@ -50,6 +62,7 @@ Park.register({
       '黄色仓库聚合视频，支持分类、搜索与原生播放': 'Huangse Cangku video aggregator with categories, search and native playback',
       '站点返回 HTTP {status}': 'The site returned HTTP {status}',
       '接口数据无效': 'The API returned invalid data',
+      '内容不存在': 'Content not found',
       '未找到作品': 'Work not found',
       '站点未返回播放地址 {reason}': 'The site returned no playback URL {reason}',
       '作品编号无效': 'Invalid work id',
@@ -61,6 +74,7 @@ Park.register({
       '黄色仓库聚合视频，支持分类、搜索与原生播放': 'Agregador de vídeos Huangse Cangku con categorías, búsqueda y reproducción nativa',
       '站点返回 HTTP {status}': 'El sitio devolvió HTTP {status}',
       '接口数据无效': 'La API devolvió datos no válidos',
+      '内容不存在': 'Contenido no encontrado',
       '未找到作品': 'Obra no encontrada',
       '站点未返回播放地址 {reason}': 'El sitio no devolvió ninguna URL de reproducción {reason}',
       '作品编号无效': 'ID de obra no válido',
@@ -72,6 +86,7 @@ Park.register({
       '黄色仓库聚合视频，支持分类、搜索与原生播放': 'Агрегатор видео Huangse Cangku: категории, поиск и нативное воспроизведение',
       '站点返回 HTTP {status}': 'Сайт вернул HTTP {status}',
       '接口数据无效': 'API вернул некорректные данные',
+      '内容不存在': 'Содержимое не найдено',
       '未找到作品': 'Работа не найдена',
       '站点未返回播放地址 {reason}': 'Сайт не вернул адрес воспроизведения {reason}',
       '作品编号无效': 'Некорректный идентификатор работы',
@@ -83,6 +98,7 @@ Park.register({
       '黄色仓库聚合视频，支持分类、搜索与原生播放': 'مجمّع فيديو Huangse Cangku مع التصنيفات والبحث والتشغيل الأصلي',
       '站点返回 HTTP {status}': 'أعاد الموقع HTTP {status}',
       '接口数据无效': 'أعادت الواجهة بيانات غير صالحة',
+      '内容不存在': 'المحتوى غير موجود',
       '未找到作品': 'لم يتم العثور على العمل',
       '站点未返回播放地址 {reason}': 'لم يُعِد الموقع عنوان تشغيل {reason}',
       '作品编号无效': 'معرّف العمل غير صالح',
@@ -91,15 +107,19 @@ Park.register({
       '未解析到作品列表': 'لم يتم تحليل قائمة الأعمال',
     },
   },
-  key: 'hsck', name: '黄色仓库', version: '0.0.6', minAppVersion: '0.13.6',
+  key: 'hsck', name: '黄色仓库', version: '0.0.7', minAppVersion: '0.13.6',
   type: 'video', category: 'adult',
   color: '#F2990D',
   description: '黄色仓库聚合视频，支持分类、搜索与原生播放',
-  homepage: 'https://hsck.net', domains: ['hsck.net', 'hsck.pw', 'hsck.us', 'hsck.cc', '1mck.cc', 'hscangku.com'], language: 'zh',
+  homepage: SITE, domains: ['hsck.net', 'hsck.pw', 'hsck.us', 'hsck.cc', '1mck.cc', 'hscangku.com'], language: 'zh',
   network: {mode: 'native', vpnHint: true},
-  media: {mode: 'native', scope: 'session', origin: 'https://444.009hsck.cc'},
-  imageHeaders: {Referer: 'https://444.009hsck.cc/'},
-  linkPatterns: ['1mck\\.cc/v5/(\\d+)-', 'hsck\\.(?:net|pw|us|cc)/v5/(\\d+)-', 'hscangku\\.com/v5/(\\d+)-'],
+  /*
+   * 权限声明必须用稳定主域：镜像换号（444.009hsck.cc）不在 domains 内，
+   * App 会拒绝整个媒体会话。session 范围内媒体 URL 由本次播放逐跳授权。
+   */
+  media: {mode: 'native', scope: 'session', origin: SITE},
+  imageHeaders: {Referer: SITE + '/'},
+  linkPatterns: ['1mck\\.cc/v5/(\\d+)-', 'hsck\\.(?:net|pw|us|cc)/v5/(\\d+)-', 'hscangku\\.(?:com|cc)/v5/(\\d+)-'],
   idPattern: '^\\d{1,9}$', idExample: '297660',
   searchHint: '支持片名、番号与关键词，例如 STAR-666、丝袜',
   defaultFeed: 'latest',
@@ -120,12 +140,7 @@ Park.register({
     {key: 'animeplot', label: '动漫剧情'},
   ],
 
-  // ---- 基础设施 ---------------------------------------------------
-  // ---- 镜像自动探测（不提供用户设置） -------------------------------
-  hosts() {
-    return ['hsck.net', 'hsck.pw', 'hsck.us', 'hsck.cc', '1mck.cc', 'hscangku.com'];
-  },
-
+  // ---- 镜像自动探测（不提供用户设置） -----------------------------
   /* 镜像家族：站点轮换常用同一家族下的新号（444.009hsck.cc → 444.010hsck.cc），
      这些不需要发版；只有换到新家族名才要更新插件。 */
   families() {
@@ -158,9 +173,9 @@ Park.register({
       cached,
       'https://444.009hsck.cc',
       'https://444.1mck.cc',
-      'https://hsck.us',
+      SITE,
       'https://hsck.pw',
-      'https://hsck.net',
+      'https://hsck.us',
       'https://hscangku.com',
     ].filter(Boolean))];
     for (const origin of candidates) {
@@ -282,7 +297,7 @@ Park.register({
       likes: Number.isFinite(ups) && ups > 0 ? ups : undefined,
       uploaded: String(row.vod_time || '') || undefined,
       workCode: (/\b([A-Z]{2,6}-?\d{2,5})\b/.exec(name) || [])[1],
-      url: `${this._base || ''}/v5/${id}-1-1.html`,
+      url: `${this._base || SITE}/v5/${id}-1-1.html`,
       mediaKind: 'video',
     };
   },
@@ -386,7 +401,8 @@ Park.register({
     return [{
       label: '原画',
       url: parsed.href,
-      headers: {Referer: (this._base || '') + '/'},
+      /* Referer 必须落在 manifest.domains 内；用稳定主域，不跟镜像换号。 */
+      headers: {Referer: SITE + '/'},
       preferred: true,
       ...(hls ? {format: 'hls'} : {}),
     }];

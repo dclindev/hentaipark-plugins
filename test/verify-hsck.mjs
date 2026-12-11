@@ -3,7 +3,7 @@
  * hsck 插件——不依赖网络与 DOM 的那部分逻辑验证。
  *   node test/verify-hsck.mjs
  *
- * 覆盖：镜像候选校验与自动探测、播放地址解析、封面主机改写、条目映射、分页、feeds 表、清单一致性。
+ * 覆盖：镜像候选校验与自动探测、媒体权限声明、播放地址解析、封面主机改写、条目映射、分页、feeds 表、清单一致性。
  * 数据取自真实接口响应（/api.php/provide/vod/）。
  */
 import { readFileSync } from 'node:fs';
@@ -66,6 +66,18 @@ const httpOk = (origin) => ({
   },
 });
 const httpDead = {async get() { throw new Error('offline'); }};
+
+/* App 原生播放器的权限规则（native/park-media/src/video_source.rs）：
+   media.origin 与 videos().headers.Referer 的 host 必须落在 manifest.domains 内。
+   镜像地址（444.009hsck.cc 的注册域是 009hsck.cc）不在声明域内，会直接被拒。 */
+const belongs = (host, list) => list.some((entry) => {
+  const wildcard = entry.startsWith('*.');
+  const domain = entry.replace(/^\*\./, '');
+  return wildcard
+    ? host.endsWith(`.${domain}`) && host.split('.').length === domain.split('.').length + 1
+    : host === domain || host.endsWith(`.${domain}`);
+});
+const hostOfUrl = (url) => new URL(url).hostname;
 
 await check('没有站点域名设置项（用户零配置）', () => {
   assert(manifest.settings === undefined || (Array.isArray(manifest.settings) && manifest.settings.length === 0),
@@ -167,6 +179,25 @@ await check('播放地址：空值返回空串', () => {
   assert(ctx.playUrlOf({}) === '' && ctx.playUrlOf({vod_play_url: '无'}) === '', '空值处理失败');
 });
 
+await check('媒体权限：media.origin 在声明域内（否则 App 报“站点没有声明有效的媒体权限”）', () => {
+  const media = manifest.media || {};
+  assert(media.mode === 'native', `mode 应为 native，实际 ${media.mode}`);
+  assert(media.scope === 'session', `scope 应为 session，实际 ${media.scope}`);
+  assert(belongs(hostOfUrl(media.origin), manifest.domains),
+    `media.origin=${media.origin} 不在 domains 内（镜像地址换号后必不在，应使用稳定主域）`);
+  assert(!media.domains || media.domains.length === 0, 'session 播放不应声明固定 CDN domains');
+});
+
+await check('媒体权限：videos() 的 Referer 在声明域内', async () => {
+  const obj = {...ctx, api: async () => ({list: [rowVod]})};
+  const [first] = await ctx.videos.call(obj, String(rowVod.vod_id));
+  assert(first && first.format === 'hls', 'HLS 格式未标记');
+  const headers = first.headers || {};
+  const referer = headers.Referer ?? headers.referer;
+  assert(!!referer, 'videos() 未返回 Referer');
+  assert(belongs(hostOfUrl(referer), manifest.domains), `Referer=${referer} 不在 domains 内`);
+});
+
 await check('封面：/video/ 路径改写到播放主机（修复 IP+8443 不显示）', () => {
   const cover = ctx.coverOf(rowVod);
   assert(cover === 'https://t36.cdn2020.com/video/m3u8/2026/12/04/3a96178c/vod.jpg', `实际 ${cover}`);
@@ -218,6 +249,16 @@ await check('分类表与 feeds 一一对应（父分类已剔除）', () => {
   assert(manifest.defaultFeed === 'latest' || types[manifest.defaultFeed] !== undefined, 'defaultFeed 非法');
   for (const parent of [1, 2, 3, 4]) {
     assert(!Object.values(types).includes(parent), `父分类 ${parent} 不该出现在 feed 里（接口返回 total:0）`);
+  }
+});
+
+await check('i18n：各语言键集合一致，且覆盖 description', () => {
+  const locales = Object.keys(manifest.i18n || {});
+  assert(locales.length > 0, '没有 i18n');
+  const base = Object.keys(manifest.i18n[locales[0]]).sort().join('\n');
+  for (const locale of locales) {
+    assert(Object.keys(manifest.i18n[locale]).sort().join('\n') === base, `${locale} 的键与 ${locales[0]} 不一致`);
+    assert(manifest.description in manifest.i18n[locale], `${locale} 缺少 description 翻译`);
   }
 });
 
