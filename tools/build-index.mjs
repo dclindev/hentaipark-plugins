@@ -1,4 +1,4 @@
-#!/usr/bin/env node
+﻿#!/usr/bin/env node
 /*
  * 把 sources/*.js 同步到 assets/sources/ 并重建仓库索引 index.json。
  *
@@ -21,7 +21,7 @@ const CHECK = process.argv.includes('--check');
 const SRC_DIR = join(ROOT, 'sources');
 const OUT_DIR = join(ROOT, 'assets', 'sources');
 const INDEX = join(ROOT, 'index.json');
-const REPO_NAME = 'YG 的 HentaiPark 插件仓库';
+const REPO_NAME = 'dclindev 的 HentaiPark 插件仓库';
 
 const sha = (buf) => createHash('sha256').update(buf).digest('hex');
 const problems = [];

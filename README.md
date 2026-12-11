@@ -7,15 +7,17 @@
 
 ## 仓库地址
 
-把下面两个 URL 之一贴进 App 即可（部署后替换 `<USER>` / `<REPO>`）：
+把下面任一 URL 贴进 App 即可：
 
 ```
-# GitHub raw（改了立刻生效，无需构建）
-https://raw.githubusercontent.com/<USER>/<REPO>/main/index.json
+# GitHub raw（改了立刻生效）
+https://raw.githubusercontent.com/dclindev/hentaipark-plugins/main/index.json
 
-# GitHub Pages（走 CDN，国内更稳；需 Settings → Pages 选 main / root）
-https://<USER>.github.io/<REPO>/index.json
+# GitHub Pages（走 CDN，国内更稳）
+https://dclindev.github.io/hentaipark-plugins/index.json
 ```
+
+仓库主页：<https://github.com/dclindev/hentaipark-plugins>
 
 App 侧解析规则（`repoEntry.url`）：条目里 `url` 优先，没有 `url` 时取 `file`，且 `file` 是**相对 index.json** 的路径；
 `sha256` 一旦存在就强制校验，所以本仓库所有条目都带 sha256。
