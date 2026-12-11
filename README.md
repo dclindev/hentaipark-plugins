@@ -1,7 +1,6 @@
 # HentaiPark 第三方插件仓库（个人维护）
 
 这是 [twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park) 的**第三方站点插件仓库**，独立于官方主仓维护。
-目标应用 0.15.5+86，插件协议 `apiVersion: 2`。
 
 本仓库只放我自己维护、并且自己长期在用、能周期复查的站点插件。收录标准按官方主仓的说法来：主仓只维护知名且长期运作的站点，其余站点走各自独立的第三方仓库。
 
@@ -19,8 +18,6 @@ https://dclindev.github.io/hentaipark-plugins/index.json
 
 仓库主页：<https://github.com/dclindev/hentaipark-plugins>
 
-App 侧解析规则（`repoEntry.url`）：条目里 `url` 优先，没有 `url` 时取 `file`，且 `file` 是**相对 index.json** 的路径；
-`sha256` 一旦存在就强制校验，所以本仓库所有条目都带 sha256。
 
 ## 安装
 
