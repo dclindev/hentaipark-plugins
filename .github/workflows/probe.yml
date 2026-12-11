@@ -1,0 +1,27 @@
+name: probe
+
+# 每天探一次 hsck 是否还活着（镜像 / 接口 / 播放 / 封面）。
+# 失败只让这次 workflow 变红，不自动发版、不改索引 —— 发版仍然手动。
+on:
+  schedule:
+    - cron: '0 1 * * *'   # 01:00 UTC = 09:00 Asia/Shanghai
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: 索引与脚本一致性
+        run: node tools/build-index.mjs --check
+      - name: 离线逻辑验证
+        run: node test/verify-hsck.mjs
+      - name: 真实网络探活
+        run: node tools/probe.mjs
