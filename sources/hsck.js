@@ -91,15 +91,15 @@ Park.register({
       '未解析到作品列表': 'لم يتم تحليل قائمة الأعمال',
     },
   },
-  key: 'hsck', name: '黄色仓库', version: '0.0.4', minAppVersion: '0.13.6',
+  key: 'hsck', name: '黄色仓库', version: '0.0.5', minAppVersion: '0.13.6',
   type: 'video', category: 'adult',
   color: '#F2990D',
   description: '黄色仓库聚合视频，支持分类、搜索与原生播放',
-  homepage: 'https://hsck.net', domains: ['hsck.net', 'hsck.pw', 'hsck.us', '1mck.cc'], language: 'zh',
+  homepage: 'https://hsck.net', domains: ['hsck.net', 'hsck.pw', 'hsck.us', '1mck.cc', '009hsck.cc'], language: 'zh',
   network: {mode: 'native', vpnHint: true},
-  media: {mode: 'native', scope: 'session', origin: 'https://444.1mck.cc'},
-  imageHeaders: {Referer: 'https://444.1mck.cc/'},
-  linkPatterns: ['1mck\\.cc/v5/(\\d+)-', 'hsck\\.(?:net|pw|us)/v5/(\\d+)-'],
+  media: {mode: 'native', scope: 'session', origin: 'https://444.009hsck.cc'},
+  imageHeaders: {Referer: 'https://444.009hsck.cc/'},
+  linkPatterns: ['1mck\\.cc/v5/(\\d+)-', 'hsck\\.(?:net|pw|us)/v5/(\\d+)-', '009hsck\\.cc/v5/(\\d+)-'],
   idPattern: '^\\d{1,9}$', idExample: '297660',
   searchHint: '支持片名、番号与关键词，例如 STAR-666、丝袜',
   defaultFeed: 'latest',
@@ -123,7 +123,7 @@ Park.register({
   // ---- 基础设施 ---------------------------------------------------
   // ---- 镜像自动探测（不提供用户设置） -------------------------------
   hosts() {
-    return ['hsck.net', 'hsck.pw', 'hsck.us', '1mck.cc'];
+    return ['hsck.net', 'hsck.pw', 'hsck.us', '1mck.cc', '009hsck.cc'];
   },
 
   /* 只接受声明域下的 HTTPS 443 地址；不合格返回空串。 */
@@ -139,39 +139,63 @@ Park.register({
     return this.hosts().some(h => host === h || host.endsWith('.' + h)) ? url.origin : '';
   },
 
-  /* 主域会 302 到轮换镜像：依次试候选，成功的那个记进插件私有 store。 */
+  /* 主域会 30x 到轮换镜像：依次试候选，成功的那个记进插件私有 store。
+     镜像换域名时（如 1mck.cc → 009hsck.cc）先读原始 30x 的 Location，
+     落在声明域内就跟一跳，这样一次轮换不必等插件更新。 */
   async base() {
     if (this._base) return this._base;
     const cached = this.hostOfOrigin(this.store?.get?.('origin', '') || '');
     const candidates = [...new Set([
       cached,
+      'https://444.009hsck.cc',
       'https://444.1mck.cc',
       'https://hsck.net',
       'https://hsck.pw',
       'https://hsck.us',
     ].filter(Boolean))];
     for (const origin of candidates) {
-      if (!this.hostOfOrigin(origin)) continue;
-      try {
-        const res = await this.http.get(`${origin}/api.php/provide/vod/`, {
-          params: {ac: 'list', pg: 1},
-          headers: {Referer: origin + '/', Accept: 'application/json'},
-          timeout: 8000,
-        });
-        if (!res.ok) continue;
-        const probe = res.json();
-        if (!probe || !Array.isArray(probe.list)) continue;
-        this._base = origin;
-        if (origin !== cached) {
-          this.store?.set?.('origin', origin);
-          this.store?.flush?.();
-        }
-        return origin;
-      } catch (_) {
-        // 换下一个候选
+      const hit = await this.probe(origin);
+      if (!hit) continue;
+      this._base = hit;
+      if (hit !== cached) {
+        this.store?.set?.('origin', hit);
+        this.store?.flush?.();
       }
+      return hit;
     }
     throw Park.error('NETWORK', '站点暂时无法访问');
+  },
+
+  /* 探一个候选：不自动跟随跳转，读到 30x 的 Location 后只接受声明域内的地址，最多两跳。 */
+  async probe(origin) {
+    let target = this.hostOfOrigin(origin);
+    for (let hop = 0; target && hop < 2; hop++) {
+      try {
+        const res = await this.http.get(`${target}/api.php/provide/vod/`, {
+          params: {ac: 'list', pg: 1},
+          headers: {Referer: target + '/', Accept: 'application/json'},
+          timeout: 8000,
+          followRedirects: false,
+        });
+        if (res.ok) {
+          const probe = res.json();
+          return probe && Array.isArray(probe.list) ? target : '';
+        }
+        if (res.status < 300 || res.status >= 400) return '';
+        const raw = res.headers?.location ?? res.headers?.Location ?? '';
+        let next = '';
+        try {
+          next = this.hostOfOrigin(new URL(String(raw), target + '/').origin);
+        } catch (_) {
+          return '';
+        }
+        if (!next || next === target) return '';
+        target = next;
+      } catch (_) {
+        return '';
+      }
+    }
+    return '';
   },
 
   async api(params) {

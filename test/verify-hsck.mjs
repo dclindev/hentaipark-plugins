@@ -73,7 +73,7 @@ await check('没有站点域名设置项（用户零配置）', () => {
 });
 
 await check('镜像候选：接受声明域下的 HTTPS 443 地址', () => {
-  for (const origin of ['https://444.1mck.cc', 'https://hsck.net', 'https://www.hsck.pw', 'https://hsck.us']) {
+  for (const origin of ['https://444.1mck.cc', 'https://444.009hsck.cc', 'https://hsck.net', 'https://www.hsck.pw', 'https://hsck.us']) {
     assert(ctx.hostOfOrigin.call(ctx, origin) === origin.replace(/\/$/, ''), `${origin} 应被接受`);
   }
 });
@@ -103,6 +103,34 @@ await check('自动探测：全部失败抛 NETWORK', async () => {
   let code = '';
   try {
     await ctx.base.call({...ctx, _base: '', store: store(), http: httpDead});
+  } catch (err) {
+    code = err.code;
+  }
+  assert(code === 'NETWORK', `期望 NETWORK，实际 ${code || '未抛错'}`);
+});
+
+await check('自动探测：跟随 30x 到新镜像域名（轮换自愈）', async () => {
+  const s = store();
+  const http = {
+    async get(url) {
+      const u = String(url);
+      if (u.startsWith('https://444.1mck.cc')) {
+        return {ok: false, status: 301, headers: {location: 'https://444.009hsck.cc/api.php/provide/vod/?ac=list&pg=1'}};
+      }
+      if (u.startsWith('https://444.009hsck.cc')) return {ok: true, status: 200, json: () => ({list: []})};
+      throw new Error('offline');
+    },
+  };
+  const base = await ctx.base.call({...ctx, _base: '', store: s, http});
+  assert(base === 'https://444.009hsck.cc', `实际 ${base}`);
+  assert(s.box.origin === 'https://444.009hsck.cc', 'store 未记住新镜像');
+});
+
+await check('自动探测：拒绝跳到声明域外的 30x', async () => {
+  let code = '';
+  const http = {async get() { return {ok: false, status: 301, headers: {location: 'https://evil.example/x'}}; }};
+  try {
+    await ctx.base.call({...ctx, _base: '', store: store(), http});
   } catch (err) {
     code = err.code;
   }

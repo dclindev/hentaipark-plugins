@@ -5,13 +5,13 @@
     {
       "key": "hsck",
       "name": "黄色仓库",
-      "version": "0.0.4",
+      "version": "0.0.5",
       "minAppVersion": "0.13.6",
       "type": "video",
       "category": "adult",
       "description": "黄色仓库聚合视频，支持分类、搜索与原生播放",
       "file": "sources/hsck.js",
-      "sha256": "93a295b47823e4b8836608468ccb0eeac342b9a1634f42d5dd149faf91c5318e",
+      "sha256": "a983d2aec6cec8c93ae4be889e605b7a3ed7081f697d7aa7e82e2740f4b3a711",
       "apiVersion": 2
     }
   ]

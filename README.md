@@ -1,4 +1,4 @@
-﻿# HentaiPark 第三方插件仓库（个人维护）
+# HentaiPark 第三方插件仓库（个人维护）
 
 这是 [twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park) 的**第三方站点插件仓库**，独立于官方主仓维护。
 
@@ -29,7 +29,7 @@ https://dclindev.github.io/hentaipark-plugins/index.json
 
 | key | 名称 | 类型 | 版本 | 最低应用 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| `hsck` | 黄色仓库 | video / adult | 0.0.4 | 0.13.6 | 苹果CMS V10 + 首涂模板（`hsck.net` 及轮换镜像）。8 个叶子分类 + 最近更新、搜索、详情、原生 HLS 播放；`vod_pic` 的 `IP:8443` 封面自动改写到播放 CDN 主机；镜像自动探活并记忆，无设置项 |
+| `hsck` | 黄色仓库 | video / adult | 0.0.5 | 0.13.6 | 苹果CMS V10 + 首涂模板。8 个叶子分类 + 最近更新、搜索、详情、原生 HLS 播放；`vod_pic` 的 `IP:8443` 封面自动改写到播放 CDN 主机；镜像自动探活并记忆，**站点换镜像域名时自动跟随 30x 跳转**（0.0.5 起），无设置项 |
 
 ## 目录
 
