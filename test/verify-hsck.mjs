@@ -72,15 +72,17 @@ await check('没有站点域名设置项（用户零配置）', () => {
     `settings 应为空，实际 ${JSON.stringify(manifest.settings)}`);
 });
 
-await check('镜像候选：接受声明域下的 HTTPS 443 地址', () => {
-  for (const origin of ['https://444.1mck.cc', 'https://444.009hsck.cc', 'https://hsck.net', 'https://www.hsck.pw', 'https://hsck.us']) {
+await check('镜像候选：接受声明域家族下的 HTTPS 443 地址', () => {
+  for (const origin of ['https://444.1mck.cc', 'https://444.009hsck.cc', 'https://444.010hsck.cc',
+    'https://hsck.cc', 'https://hsck.net', 'https://www.hsck.pw', 'https://hsck.us', 'https://hscangku.com']) {
     assert(ctx.hostOfOrigin.call(ctx, origin) === origin.replace(/\/$/, ''), `${origin} 应被接受`);
   }
 });
 
-await check('镜像候选：拒绝站外 / http / 带端口 / 带凭据', () => {
+await check('镜像候选：拒绝站外 / http / 带端口 / 带凭据 / 仿冒名', () => {
   for (const origin of ['https://evil.example', 'http://444.1mck.cc', 'https://444.1mck.cc:8443',
-    'https://user:pw@444.1mck.cc', 'https://444.1mck.cc/?a=1']) {
+    'https://user:pw@444.1mck.cc', 'https://444.1mck.cc/?a=1',
+    'https://evilhsck.cc', 'https://hsck.cc.evil.com', 'https://444.009hsck.cc.evil.example']) {
     assert(ctx.hostOfOrigin.call(ctx, origin) === '', `${origin} 应被拒绝`);
   }
 });
@@ -135,6 +137,21 @@ await check('自动探测：拒绝跳到声明域外的 30x', async () => {
     code = err.code;
   }
   assert(code === 'NETWORK', `期望 NETWORK，实际 ${code || '未抛错'}`);
+});
+
+await check('自动探测：多跳轮换也能跟上（家族内 30x 链）', async () => {
+  const s = store();
+  const http = {
+    async get(url) {
+      const u = String(url);
+      if (u.includes('444.1mck.cc')) return {ok: false, status: 301, headers: {location: 'https://444.009hsck.cc/api.php/provide/vod/?ac=list&pg=1'}};
+      if (u.includes('444.009hsck.cc')) return {ok: false, status: 301, headers: {location: 'https://444.010hsck.cc/'}};
+      if (u.includes('444.010hsck.cc')) return {ok: true, status: 200, json: () => ({list: []})};
+      throw new Error('offline');
+    },
+  };
+  const base = await ctx.base.call({...ctx, _base: '', store: s, http});
+  assert(base === 'https://444.010hsck.cc', `实际 ${base}`);
 });
 
 await check('播放地址：单条直链', () => {

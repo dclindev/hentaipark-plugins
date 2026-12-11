@@ -1,4 +1,4 @@
-# HentaiPark 第三方插件仓库（个人维护）
+﻿# HentaiPark 第三方插件仓库（个人维护）
 
 这是 [twobirdsfly/Hentai-Park](https://github.com/twobirdsfly/Hentai-Park) 的**第三方站点插件仓库**，独立于官方主仓维护。
 
@@ -29,7 +29,7 @@ https://dclindev.github.io/hentaipark-plugins/index.json
 
 | key | 名称 | 类型 | 版本 | 最低应用 | 说明 |
 | --- | --- | --- | --- | --- | --- |
-| `hsck` | 黄色仓库 | video / adult | 0.0.5 | 0.13.6 | 苹果CMS V10 + 首涂模板。8 个叶子分类 + 最近更新、搜索、详情、原生 HLS 播放；`vod_pic` 的 `IP:8443` 封面自动改写到播放 CDN 主机；镜像自动探活并记忆，**站点换镜像域名时自动跟随 30x 跳转**（0.0.5 起），无设置项 |
+| `hsck` | 黄色仓库 | video / adult | 0.0.6 | 0.13.6 | 苹果CMS V10 + 首涂模板。8 个叶子分类 + 最近更新、搜索、详情、原生 HLS 播放；`vod_pic` 的 `IP:8443` 封面自动改写到播放 CDN 主机；镜像自动探活并记忆，**镜像家族内换号自动跟随 30x 跳转（最多三跳，0.0.6 起认 `hsck.cc` / `hscangku.com` 等家族）**，无设置项 |
 
 ## 目录
 
@@ -37,8 +37,9 @@ https://dclindev.github.io/hentaipark-plugins/index.json
 index.json              仓库索引（App 入口，tools/build-index.mjs 生成）
 sources/hsck.js         插件脚本（App 直接下载这个文件，索引的 file 就指向它）
 tools/build-index.mjs   重写索引 / --check 校验
+tools/probe.mjs         端到端探活（真实网络跑插件本体）
 tools/manifest.mjs      隔离 context 读 manifest（不联网、不执行方法）
-test/verify-hsck.mjs    离线逻辑验证 18 项（不联网、无 DOM）
+test/verify-hsck.mjs    离线逻辑验证 21 项（不联网、无 DOM）
 .gitattributes          禁 CRLF 转换，保证 sha256 不漂
 ```
 
@@ -55,12 +56,15 @@ node tools/build-index.mjs
 # 3) 自检
 node tools/build-index.mjs --check
 node test/verify-hsck.mjs
+node tools/probe.mjs            # 真实网络探活：镜像 / 接口 / 播放 / 封面
 # 4) 提交并推送
 git add -A; git commit -m "hsck 0.0.x: ..."; git push
 ```
 
 `--check` 会校验：文件名 = `<key>.js`、key/version 格式、type/category 白名单、`file` 指向的文件存在、index.json 与 sources 完全同步（版本 + sha256 + 排序）。
-CI 里跑它就能拦住「改了脚本忘了重建索引」这类事故。
+`node tools/probe.mjs` 会真连站点跑一遍：镜像探活 → 首页 → 分类分页 → 搜索 → 详情 → 播放直链 → 封面 → m3u8，**全绿才发版**；站点换域名时先跑它，比在手机上撞「无法访问」快。
+
+CI 里跑 `--check` 就能拦住「改了脚本忘了重建索引」这类事故。
 
 ## 约定
 

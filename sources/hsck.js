@@ -91,15 +91,15 @@ Park.register({
       '未解析到作品列表': 'لم يتم تحليل قائمة الأعمال',
     },
   },
-  key: 'hsck', name: '黄色仓库', version: '0.0.5', minAppVersion: '0.13.6',
+  key: 'hsck', name: '黄色仓库', version: '0.0.6', minAppVersion: '0.13.6',
   type: 'video', category: 'adult',
   color: '#F2990D',
   description: '黄色仓库聚合视频，支持分类、搜索与原生播放',
-  homepage: 'https://hsck.net', domains: ['hsck.net', 'hsck.pw', 'hsck.us', '1mck.cc', '009hsck.cc'], language: 'zh',
+  homepage: 'https://hsck.net', domains: ['hsck.net', 'hsck.pw', 'hsck.us', 'hsck.cc', '1mck.cc', 'hscangku.com'], language: 'zh',
   network: {mode: 'native', vpnHint: true},
   media: {mode: 'native', scope: 'session', origin: 'https://444.009hsck.cc'},
   imageHeaders: {Referer: 'https://444.009hsck.cc/'},
-  linkPatterns: ['1mck\\.cc/v5/(\\d+)-', 'hsck\\.(?:net|pw|us)/v5/(\\d+)-', '009hsck\\.cc/v5/(\\d+)-'],
+  linkPatterns: ['1mck\\.cc/v5/(\\d+)-', 'hsck\\.(?:net|pw|us|cc)/v5/(\\d+)-', 'hscangku\\.com/v5/(\\d+)-'],
   idPattern: '^\\d{1,9}$', idExample: '297660',
   searchHint: '支持片名、番号与关键词，例如 STAR-666、丝袜',
   defaultFeed: 'latest',
@@ -123,10 +123,19 @@ Park.register({
   // ---- 基础设施 ---------------------------------------------------
   // ---- 镜像自动探测（不提供用户设置） -------------------------------
   hosts() {
-    return ['hsck.net', 'hsck.pw', 'hsck.us', '1mck.cc', '009hsck.cc'];
+    return ['hsck.net', 'hsck.pw', 'hsck.us', 'hsck.cc', '1mck.cc', 'hscangku.com'];
   },
 
-  /* 只接受声明域下的 HTTPS 443 地址；不合格返回空串。 */
+  /* 镜像家族：站点轮换常用同一家族下的新号（444.009hsck.cc → 444.010hsck.cc），
+     这些不需要发版；只有换到新家族名才要更新插件。 */
+  families() {
+    return [
+      /^(?:[a-z0-9-]+\.)*\d*hsck\.(?:net|pw|us|cc)$/,
+      /^(?:[a-z0-9-]+\.)*(?:1mck|hscangku)\.(?:cc|com)$/,
+    ];
+  },
+
+  /* 只接受声明域家族下的 HTTPS 443 地址；不合格返回空串。 */
   hostOfOrigin(value) {
     let url;
     try {
@@ -136,12 +145,12 @@ Park.register({
     }
     if (url.protocol !== 'https:' || url.port || url.username || url.password || url.search || url.hash) return '';
     const host = url.hostname.toLowerCase();
-    return this.hosts().some(h => host === h || host.endsWith('.' + h)) ? url.origin : '';
+    return this.families().some(re => re.test(host)) ? url.origin : '';
   },
 
   /* 主域会 30x 到轮换镜像：依次试候选，成功的那个记进插件私有 store。
-     镜像换域名时（如 1mck.cc → 009hsck.cc）先读原始 30x 的 Location，
-     落在声明域内就跟一跳，这样一次轮换不必等插件更新。 */
+     镜像换号时（如 1mck.cc → 009hsck.cc）先读原始 30x 的 Location，
+     只跟到镜像家族内的地址（最多三跳），这样换号不必等插件更新。 */
   async base() {
     if (this._base) return this._base;
     const cached = this.hostOfOrigin(this.store?.get?.('origin', '') || '');
@@ -149,9 +158,10 @@ Park.register({
       cached,
       'https://444.009hsck.cc',
       'https://444.1mck.cc',
-      'https://hsck.net',
-      'https://hsck.pw',
       'https://hsck.us',
+      'https://hsck.pw',
+      'https://hsck.net',
+      'https://hscangku.com',
     ].filter(Boolean))];
     for (const origin of candidates) {
       const hit = await this.probe(origin);
@@ -166,10 +176,10 @@ Park.register({
     throw Park.error('NETWORK', '站点暂时无法访问');
   },
 
-  /* 探一个候选：不自动跟随跳转，读到 30x 的 Location 后只接受声明域内的地址，最多两跳。 */
+  /* 探一个候选：不自动跟随跳转，读到 30x 的 Location 后只接受镜像家族内的地址，最多三跳。 */
   async probe(origin) {
     let target = this.hostOfOrigin(origin);
-    for (let hop = 0; target && hop < 2; hop++) {
+    for (let hop = 0; target && hop < 3; hop++) {
       try {
         const res = await this.http.get(`${target}/api.php/provide/vod/`, {
           params: {ac: 'list', pg: 1},
