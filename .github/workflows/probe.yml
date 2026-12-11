@@ -1,6 +1,6 @@
 name: probe
 
-# 每天探一次 hsck 是否还活着（镜像 / 接口 / 播放 / 封面）。
+# 每天探一次已收录站点是否还活着（镜像 / 列表 / 搜索 / 详情 / 播放 / 封面）。
 # 失败只让这次 workflow 变红，不自动发版、不改索引 —— 发版仍然手动。
 on:
   schedule:
@@ -13,15 +13,22 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
+          cache: npm
+      - name: 安装测试依赖
+        run: npm ci --no-audit --no-fund
       - name: 索引与脚本一致性
         run: node tools/build-index.mjs --check
-      - name: 离线逻辑验证
+      - name: 离线逻辑验证 hsck
         run: node test/verify-hsck.mjs
-      - name: 真实网络探活
+      - name: 离线逻辑验证 hjw
+        run: node test/verify-hjw.mjs
+      - name: 真实网络探活 hsck
         run: node tools/probe.mjs
+      - name: 真实网络探活 hjw
+        run: node tools/probe-hjw.mjs

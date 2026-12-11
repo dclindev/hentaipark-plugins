@@ -1,0 +1,14 @@
+{
+  "name": "hentaipark-plugins",
+  "version": "0.0.0",
+  "private": true,
+  "description": "dclindev 的 HentaiPark 第三方站点插件仓库",
+  "scripts": {
+    "check": "node tools/build-index.mjs --check",
+    "test": "node test/verify-hsck.mjs && node test/verify-hjw.mjs",
+    "probe": "node tools/probe.mjs && node tools/probe-hjw.mjs"
+  },
+  "devDependencies": {
+    "linkedom": "0.18.12"
+  }
+}

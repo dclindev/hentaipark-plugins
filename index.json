@@ -3,6 +3,18 @@
   "apiVersion": 2,
   "sources": [
     {
+      "key": "hjw",
+      "name": "海角网",
+      "version": "0.0.1",
+      "minAppVersion": "0.13.6",
+      "type": "article",
+      "category": "feed",
+      "description": "海角网吃瓜图文，支持分类、标签、搜索与视频",
+      "file": "sources/hjw.js",
+      "sha256": "eeb02aad5d9bd50c74512e60cd7428720e76d2507feff81f1ccfbf31faebdbbd",
+      "apiVersion": 2
+    },
+    {
       "key": "hsck",
       "name": "黄色仓库",
       "version": "0.0.7",

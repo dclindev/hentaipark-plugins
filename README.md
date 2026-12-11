@@ -23,23 +23,29 @@ https://dclindev.github.io/hentaipark-plugins/index.json
 1. App：**我的 → 站点 → 添加站点**；
 2. 粘贴上面的 `index.json` 地址 → 下一步；
 3. 列表里选插件 → 安装 → 在「信任并安装」对话框里核对标识、版本、声明域名、SHA-256；
-4. 单脚本也可以直接装：把 `https://raw.githubusercontent.com/dclindev/hentaipark-plugins/main/sources/hsck.js` 贴进去，效果一样（只是没有仓库级更新提示）。
+4. 单脚本也可以直接装：把 `https://raw.githubusercontent.com/dclindev/hentaipark-plugins/main/sources/hjw.js` 或 `.../sources/hsck.js` 贴进去，效果一样（只是没有仓库级更新提示）。
 
 ## 插件
 
 | key | 名称 | 类型 | 版本 | 最低应用 | 说明 |
 | --- | --- | --- | --- | --- | --- |
+| `hjw` | 海角网 | article / feed | 0.0.1 | 0.13.6 | WordPress + 海角3主题，官方分类「吃瓜」。首页、热门、周榜、月榜、今日更新、12 个站内分类、标签与文章搜索；正文按原顺序解析文字、图片与 DPlayer HLS；图片 AES-CBC 解密；镜像并行探活并从 `/hjdl.html` 取回新地址，媒体权限固定声明 `haijiaowang.com` |
 | `hsck` | 黄色仓库 | video / adult | 0.0.7 | 0.13.6 | 苹果CMS V10 + 首涂模板。8 个叶子分类 + 最近更新、搜索、详情、原生 HLS 播放；`vod_pic` 的 `IP:8443` 封面自动改写到播放 CDN 主机；镜像自动探活并记忆，**镜像家族内换号自动跟随 30x 跳转（最多三跳，认 `hsck.cc` / `hscangku.com` 等家族）**；媒体权限固定声明 `hsck.net`（0.0.7 修复「站点没有声明有效的媒体权限」），无设置项 |
 
 ## 目录
 
 ```
 index.json              仓库索引（App 入口，tools/build-index.mjs 生成）
-sources/hsck.js         插件脚本（App 直接下载这个文件，索引的 file 就指向它）
+sources/hjw.js          海角网插件脚本（article / feed）
+sources/hsck.js         黄色仓库插件脚本（video / adult）
 tools/build-index.mjs   重写索引 / --check 校验
-tools/probe.mjs         端到端探活（真实网络跑插件本体）
+tools/probe.mjs         黄色仓库端到端探活（真实网络跑插件本体）
+tools/probe-hjw.mjs     海角网端到端探活（真实网络 + 封面解密 + m3u8）
+tools/harness.mjs       Node 测试外壳（linkedom 提供 Park.html 与 http）
 tools/manifest.mjs      隔离 context 读 manifest（不联网、不执行方法）
-test/verify-hsck.mjs    离线逻辑验证 24 项（不联网、无 DOM）
+test/verify-hsck.mjs    黄色仓库离线逻辑验证 24 项（不联网、无 DOM）
+test/verify-hjw.mjs     海角网离线逻辑验证 29 项（不联网，DOM 用 linkedom）
+package.json / lock     仅开发与 CI 使用（devDependency：linkedom）
 .gitattributes          禁 CRLF 转换，保证 sha256 不漂
 ```
 
@@ -50,21 +56,27 @@ test/verify-hsck.mjs    离线逻辑验证 24 项（不联网、无 DOM）
 改插件（**任何改动都要 patch +1，包括只改 i18n**，App 不降版）：
 
 ```powershell
-# 1) 改 sources/hsck.js，manifest.version 0.0.x → 0.0.x+1
+# 0) 首次开发或 CI：安装 linkedom（仅测试用）
+npm ci
+# 1) 改 sources/<key>.js，manifest.version 0.0.x → 0.0.x+1
 # 2) 重建索引（重写 version 与 sha256）
 node tools/build-index.mjs
 # 3) 自检
 node tools/build-index.mjs --check
 node test/verify-hsck.mjs
-node tools/probe.mjs            # 真实网络探活：镜像 / 接口 / 播放 / 封面
+node test/verify-hjw.mjs
+node tools/probe.mjs            # 黄色仓库：镜像 / 接口 / 播放 / 封面
+node tools/probe-hjw.mjs        # 海角网：镜像 / 列表 / 搜索 / 详情 / 封面解密 / m3u8
 # 4) 提交并推送
 git add -A; git commit -m "hsck 0.0.x: ..."; git push
 ```
 
 `--check` 会校验：文件名 = `<key>.js`、key/version 格式、type/category 白名单、`file` 指向的文件存在、index.json 与 sources 完全同步（版本 + sha256 + 排序）。
-`node tools/probe.mjs` 会真连站点跑一遍：镜像探活 → 首页 → 分类分页 → 搜索 → 详情 → 播放直链 → 媒体权限 → 封面 → m3u8，**全绿才发版**；站点换域名时先跑它，比在手机上撞「无法访问」快。
+`node tools/probe.mjs` 和 `node tools/probe-hjw.mjs` 会真连站点跑一遍，**全绿才发版**；站点换域名时先跑它，比在手机上撞「无法访问」快。
 
-媒体权限有一条容易踩的规则：App 原生播放器要求 `media.origin` 和 `videos()` 返回的 `Referer` 都落在 `manifest.domains` 内。镜像地址（如 `444.009hsck.cc`，注册域是 `009hsck.cc`）不在声明域里，写进去手机上只会报「站点没有声明有效的媒体权限」。所以权限与 Referer 固定用稳定主域 `https://hsck.net`，实际媒体地址交给 `media.scope: 'session'` 逐跳授权；`verify-hsck.mjs` 和 `probe.mjs` 都会校验这一点。
+媒体权限有一条容易踩的规则：App 原生播放器要求 `media.origin` 和 `videos()` 返回的 `Referer` 都落在 `manifest.domains` 内。镜像地址（如 `444.009hsck.cc`，注册域是 `009hsck.cc`）不在声明域里，写进去手机上只会报「站点没有声明有效的媒体权限」。所以权限与 Referer 固定用稳定主域（hsck 用 `https://hsck.net`，hjw 用 `https://haijiaowang.com`），实际媒体地址交给 `media.scope: 'session'` 逐跳授权；两个 `verify-*.mjs` 和两个 `probe*.mjs` 都会校验这一点。
+
+hjw 的图片 CDN 返回 AES-CBC 密文，密钥与 IV 固化在 `imageDecrypt`（与同主题站点一致）；列表卡片的 `z-image-loader-url` 常被写成带反引号的 `` `https://…` ``，插件会先剥掉再做公网 HTTPS 校验。站点有多个官方地址且会换号：插件启动时并行探活候选，并从 `/hjdl.html` 读回新的 `hjwangNN.com`；这些地址目前会先落到一个 JS 跳转页，探活失败就跳过，真正可用的仍是 `haijiaowang.com` / `hjw01.com`。
 
 CI 里跑 `--check` 就能拦住「改了脚本忘了重建索引」这类事故。
 
