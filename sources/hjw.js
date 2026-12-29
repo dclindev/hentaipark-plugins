@@ -29,6 +29,8 @@
  *
  * 作者主页：详情 .novel-info 的作者链接输出 authorSearch；resolveContentLink
  * 识别 /author/<id>/new|hot/，searchLink 按 /author/<id>/<tab>/page/N/ 翻页。
+ * 作者页可选升序：设置 authorOrder=asc 时反向映射“最新发布”的分页与页内顺序。
+ * 正文尾部“点击下方…”推广块（提示、推荐链接、空段与配图）在解析时整段跳过。
  */
 const SITE = 'https://haijiaowang.com';
 const IMG_KEY = 'f5d965df75336270';
@@ -36,6 +38,7 @@ const IMG_IV = '97b60394abc2fbe1';
 const FAMILY = /^(?:www\.)?(?:haijiaowang|hjw01|hjwang\d+)\.com$/;
 const catalogCache = new Map();
 const proofCache = new Map();
+const authorPagesCache = new Map();
 const text = (node) => {
   if (!node) return '';
   const value = Park.html && typeof Park.html.text === 'function'
@@ -50,6 +53,9 @@ Park.register({
       '海角网': '海角網',
       '海角网吃瓜图文，支持分类、标签、搜索与视频': '海角網吃瓜圖文，支援分類、標籤、搜尋與影片',
       '首页': '首頁',
+      '作者页排序': '作者頁排序',
+      '最新在前（降序）': '最新在前（降序）',
+      '最早在前（升序）': '最早在前（升序）',
       '热门': '熱門',
       '周榜': '週榜',
       '月榜': '月榜',
@@ -73,6 +79,9 @@ Park.register({
       '海角网': '海角網',
       '海角网吃瓜图文，支持分类、标签、搜索与视频': '海角網のゴシップ記事。カテゴリ・タグ・検索・動画に対応',
       '首页': 'ホーム',
+      '作者页排序': '投稿者ページの並び順',
+      '最新在前（降序）': '新しい順（降順）',
+      '最早在前（升序）': '古い順（昇順）',
       '热门': '人気',
       '周榜': '週間',
       '月榜': '月間',
@@ -96,6 +105,9 @@ Park.register({
       '海角网': '海角網',
       '海角网吃瓜图文，支持分类、标签、搜索与视频': '海角網 고십 기사. 카테고리·태그·검색·동영상 지원',
       '首页': '홈',
+      '作者页排序': '작성자 페이지 정렬',
+      '最新在前（降序）': '최신순(내림차순)',
+      '最早在前（升序）': '오래된순(오름차순)',
       '热门': '인기',
       '周榜': '주간',
       '月榜': '월간',
@@ -119,6 +131,9 @@ Park.register({
       '海角网': 'Haijiao',
       '海角网吃瓜图文，支持分类、标签、搜索与视频': 'Haijiao gossip articles with categories, tags, search and video',
       '首页': 'Home',
+      '作者页排序': 'Author page order',
+      '最新在前（降序）': 'Newest first (descending)',
+      '最早在前（升序）': 'Oldest first (ascending)',
       '热门': 'Popular',
       '周榜': 'Weekly',
       '月榜': 'Monthly',
@@ -142,6 +157,9 @@ Park.register({
       '海角网': 'Haijiao',
       '海角网吃瓜图文，支持分类、标签、搜索与视频': 'Artículos de cotilleo de Haijiao con categorías, etiquetas, búsqueda y vídeo',
       '首页': 'Inicio',
+      '作者页排序': 'Orden de la página del autor',
+      '最新在前（降序）': 'Más recientes primero (descendente)',
+      '最早在前（升序）': 'Más antiguos primero (ascendente)',
       '热门': 'Popular',
       '周榜': 'Semanal',
       '月榜': 'Mensual',
@@ -165,6 +183,9 @@ Park.register({
       '海角网': 'Хайцзяо',
       '海角网吃瓜图文，支持分类、标签、搜索与视频': 'Госсплетни Хайцзяо: категории, теги, поиск и видео',
       '首页': 'Главная',
+      '作者页排序': 'Порядок на странице автора',
+      '最新在前（降序）': 'Сначала новые (по убыванию)',
+      '最早在前（升序）': 'Сначала старые (по возрастанию)',
       '热门': 'Популярное',
       '周榜': 'Неделя',
       '月榜': 'Месяц',
@@ -188,6 +209,9 @@ Park.register({
       '海角网': 'هايجياو',
       '海角网吃瓜图文，支持分类、标签、搜索与视频': 'مقالات القيل والقال من هايجياو مع التصنيفات والوسوم والبحث والفيديو',
       '首页': 'الرئيسية',
+      '作者页排序': 'ترتيب صفحة المؤلف',
+      '最新在前（降序）': 'الأحدث أولاً (تنازلي)',
+      '最早在前（升序）': 'الأقدم أولاً (تصاعدي)',
       '热门': 'رائج',
       '周榜': 'الأسبوعي',
       '月榜': 'الشهري',
@@ -208,7 +232,7 @@ Park.register({
       '该内容没有可播放的视频': 'لا يحتوي هذا المحتوى على فيديو قابل للتشغيل',
     },
   },
-  key: 'hjw', name: '海角网', version: '0.0.3', minAppVersion: '0.13.6',
+  key: 'hjw', name: '海角网', version: '0.0.4', minAppVersion: '0.13.6',
   type: 'article', category: 'feed',
   color: '#D6434B',
   description: '海角网吃瓜图文，支持分类、标签、搜索与视频',
@@ -239,6 +263,12 @@ Park.register({
     {key: 'tag', label: '标签', options: [
       {key: 'tagPage', label: '标签页', type: 'number', default: 1, min: 1, max: 1000},
       {key: 'tag', label: '标签', type: 'multi', default: [], dynamic: true, values: [], dependsOn: ['tagPage']},
+    ]},
+  ],
+  settings: [
+    {key: 'authorOrder', label: '作者页排序', type: 'select', default: 'desc', values: [
+      {value: 'desc', label: '最新在前（降序）'},
+      {value: 'asc', label: '最早在前（升序）'},
     ]},
   ],
 
@@ -772,6 +802,36 @@ Park.register({
     return path ? {type: 'search', url: SITE + path} : null;
   },
 
+  /* 作者“最新发布”默认降序；asc 时把 App 的第 N 页映射到站点倒数第 N 页，并反转页内条目。 */
+  async authorList(path, page) {
+    if (!path.endsWith('/new/') || this.config?.authorOrder !== 'asc') {
+      return this.cards(await this.document(path + (page === 1 ? '' : `page/${page}/`)), page);
+    }
+    const now = Date.now();
+    let cached = authorPagesCache.get(path);
+    let first = null;
+    if (!cached || now - cached.at > 5 * 60 * 1000) {
+      first = this.cards(await this.document(path), 1);
+      const totalPages = Number.isSafeInteger(first.totalPages) && first.totalPages > 0 ? first.totalPages : 1;
+      cached = {at: now, totalPages};
+      if (authorPagesCache.size >= 16) authorPagesCache.delete(authorPagesCache.keys().next().value);
+      authorPagesCache.set(path, cached);
+    }
+    const totalPages = cached.totalPages;
+    if (page > totalPages) return {items: [], page, hasNext: false, totalPages};
+    const sitePage = totalPages - page + 1;
+    const result = first && sitePage === 1
+      ? first
+      : this.cards(await this.document(path + (sitePage === 1 ? '' : `page/${sitePage}/`)), sitePage);
+    return {
+      ...result,
+      items: [...result.items].reverse(),
+      page,
+      hasNext: page < totalPages,
+      totalPages,
+    };
+  },
+
   async searchLink(value, {page = 1} = {}) {
     page = this.pageOf(page);
     let url;
@@ -783,7 +843,7 @@ Park.register({
     }
     const authorPath = this.authorPathOf(url.href);
     if (authorPath) {
-      return this.cards(await this.document(authorPath + (page === 1 ? '' : `page/${page}/`)), page);
+      return this.authorList(authorPath, page);
     }
     const path = url.pathname.replace(/\/\d+\/$/, '/');
     if (!/^\/(?:tag|category)\/[^/]+\/$/.test(path)) throw Park.error('CONFIG', '访问受限');
@@ -872,7 +932,40 @@ Park.register({
       for (const child of node.childNodes || []) walk(child, inText || paragraph);
       if (paragraph) flush();
     };
-    for (const child of root.children || []) walk(child);
+    /* 站点在正文末尾插入“点击下方…相关视频”的推广块：提示段 + 站内推荐链接 +
+       空段 + 一张配图。整段跳过，保留之前的正文图片和之后的编辑时间。 */
+    const children = [...(root.children || [])];
+    const skipped = new Set();
+    for (let i = 0; i < children.length; i++) {
+      const node = children[i];
+      if (String(node.tagName || '').toUpperCase() !== 'P') continue;
+      const label = text(node);
+      if (!/^点击下方/.test(label) || !/(?:观看|查看|进入).*相关(?:视频|内容)/.test(label)) continue;
+      skipped.add(node);
+      let next = i + 1;
+      while (next < children.length && !text(children[next]) &&
+        !children[next].querySelector?.('img, video, a')) {
+        skipped.add(children[next]);
+        next++;
+      }
+      const linkNode = children[next];
+      if (!linkNode || String(linkNode.tagName || '').toUpperCase() !== 'P' ||
+          !linkNode.querySelector?.('a[href*="/archives/"]')) continue;
+      skipped.add(linkNode);
+      next++;
+      while (next < children.length && !text(children[next]) &&
+        !children[next].querySelector?.('img, video, a')) {
+        skipped.add(children[next]);
+        next++;
+      }
+      if (next < children.length && children[next].classList?.contains('defaultimg')) {
+        skipped.add(children[next]);
+        i = next;
+      } else {
+        i = next - 1;
+      }
+    }
+    for (const child of children) if (!skipped.has(child)) walk(child);
     return {root, blocks, videos};
   },
 

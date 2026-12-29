@@ -143,6 +143,29 @@ location.reload();
 </script></body></html>`;
 const challengeHtml = (seed) => CHALLENGE_HTML.replace(CHALLENGE_SEED, seed);
 
+const authorListHtml = (ids, page, total) => `<!doctype html><html><body>
+<div class="meritvideo-list">
+${ids.map((id) => `<div class="xqbj-list-rows"><div class="xqbj-list-rows-image">
+  <a href="/archives/${id}/" title="作者作品${id}"><div class="xqbj-list-rows-image-title">作者作品${id}</div></a>
+</div></div>`).join('\n')}
+</div>
+<nav class="van-pagination1"><ul>
+  <li class="van-pagination__item van-pagination__item--page total"><a href="/author/930996/new/page/${total}/">${total}</a></li>
+  ${page < total ? `<li class="van-pagination__item next"><a href="/author/930996/new/page/${page + 1}/"><i></i></a></li>` : ''}
+</ul></nav>
+</body></html>`;
+
+const PROMO_HTML = `<!doctype html><html><body><div class="text text-content">
+<p>正文第一段</p>
+<div class="defaultimg"><img src="https://pic.example.com/body.jpeg" alt="正图"></div>
+<p>关键词：#测试</p>
+<p>点击下方⬇️观看热门吃瓜相关视频</p>
+<p><a href="/archives/200001/">底部推荐跳转</a></p>
+<p></p>
+<div class="defaultimg"><img src="https://pic.example.com/promo.jpeg" alt="推广图"></div>
+<p style="text-align:right">最后编辑于: 2026 年 12 月 29 日</p>
+</div></body></html>`;
+
 const detailDoc = parseDoc(DETAIL_HTML);
 const listDoc = parseDoc(LIST_HTML);
 const withDoc = (doc, extra = {}) => ({...ctx, document: async () => doc, ...extra});
@@ -155,6 +178,8 @@ await check('清单：article / feed，名称、版本与最低本体版本合�
   assert(/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(manifest.minAppVersion), `minAppVersion=${manifest.minAppVersion}`);
   assert(manifest.defaultFeed === 'home', `defaultFeed=${manifest.defaultFeed}`);
   assert(manifest.feeds.some((feed) => feed.key === manifest.defaultFeed), 'defaultFeed 不在 feeds 中');
+  const order = (manifest.settings || []).find((setting) => setting.key === 'authorOrder');
+  assert(order?.type === 'select' && order.default === 'desc' && order.values.length === 2, '作者页排序设置无效');
 });
 
 await check('媒体权限：session + 稳定主域，Referer 落在声明域内', () => {
@@ -391,6 +416,40 @@ await check('链接直达：标签 / 分类 / 作者链接按原路径分页，�
   assert(code === 'CONFIG', `站外链接应拒绝，实际 ${code || '未抛错'}`);
 });
 
+await check('作者主页升序：反向映射站点分页并反转页内条目', async () => {
+  const docs = {
+    '/author/930996/new/': parseDoc(authorListHtml([1006, 1005], 1, 3)),
+    '/author/930996/new/page/3/': parseDoc(authorListHtml([1002, 1001], 3, 3)),
+    '/author/930996/new/page/2/': parseDoc(authorListHtml([1004, 1003], 2, 3)),
+  };
+  const seen = [];
+  const obj = {
+    ...ctx,
+    config: {authorOrder: 'asc'},
+    document: async (path) => {
+      seen.push(path);
+      if (!docs[path]) throw Object.assign(new Error('missing'), {code: 'NOT_FOUND'});
+      return docs[path];
+    },
+  };
+  const first = await ctx.searchLink.call(obj, SITE + '/author/930996/new/', {page: 1});
+  assert(seen.join('|') === '/author/930996/new/|/author/930996/new/page/3/', `首屏路径=${seen.join('|')}`);
+  assert(first.items.map((item) => item.id).join(',') === '1001,1002', `首屏顺序=${first.items.map((item) => item.id)}`);
+  assert(first.page === 1 && first.hasNext === true && first.totalPages === 3, JSON.stringify({page: first.page, hasNext: first.hasNext, totalPages: first.totalPages}));
+  seen.length = 0;
+  const second = await ctx.searchLink.call(obj, SITE + '/author/930996/new/', {page: 2});
+  assert(seen.join('|') === '/author/930996/new/page/2/', `第二屏路径=${seen.join('|')}`);
+  assert(second.items.map((item) => item.id).join(',') === '1003,1004', `第二屏顺序=${second.items.map((item) => item.id)}`);
+  seen.length = 0;
+  const last = await ctx.searchLink.call(obj, SITE + '/author/930996/new/', {page: 3});
+  assert(seen.join('|') === '/author/930996/new/', `末屏路径=${seen.join('|')}`);
+  assert(last.items.map((item) => item.id).join(',') === '1005,1006', `末屏顺序=${last.items.map((item) => item.id)}`);
+  assert(last.hasNext === false, '末屏 hasNext 应为 false');
+  seen.length = 0;
+  const beyond = await ctx.searchLink.call(obj, SITE + '/author/930996/new/', {page: 4});
+  assert(seen.length === 0 && beyond.items.length === 0 && beyond.hasNext === false, '超出总页数应直接返回空页');
+});
+
 await check('分类目录：从导航取 12 个叶子分类，忽略全部分类', async () => {
   const values = await ctx.catalog.call(withDoc(listDoc), 'category', 1);
   assert(values.length === 2, `values=${values.length}`);
@@ -443,6 +502,15 @@ await check('正文顺序：文字 → 图片 → 文字 → 视频（重复 id 
   assert(body.videos.has('199732') && body.videos.has('199732_2'), [...body.videos.keys()].join(','));
   assert(body.videos.get('199732').format === 'hls', 'HLS 格式未识别');
   assert(body.videos.get('199732').preview === 'https://pic.example.com/poster.jpeg', '播放器封面错');
+});
+
+await check('正文清理：移除“点击下方…”推广提示、推荐跳转与配图，保留正文图片', () => {
+  const body = ctx.articleBody.call(ctx, parseDoc(PROMO_HTML), SITE);
+  assert(body.blocks.map((block) => block.type).join(',') === 'text,image,text,text', body.blocks.map((block) => block.type).join(','));
+  assert(body.blocks[1].url === 'https://pic.example.com/body.jpeg', `保留的图片=${body.blocks[1].url}`);
+  const allText = body.blocks.filter((block) => block.type === 'text').map((block) => block.text).join('\n');
+  assert(!allText.includes('点击下方') && !allText.includes('底部推荐跳转') && !allText.includes('推广图'), allText);
+  assert(allText.includes('关键词：#测试') && allText.includes('最后编辑于: 2026 年 12 月 29 日'), '正文关键词或编辑时间被误删');
 });
 
 await check('详情：标题 / 正文 / 封面 / 作者 / 标签 / 日期 / 浏览量 / 推荐', async () => {

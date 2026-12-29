@@ -162,11 +162,16 @@ const detailNote = await step('详情（自动选带视频的帖子）', async (
     detailId = readable.id;
     detail = readable.detail;
   }
+  if (detail.blocks.some((block) => block.type === 'text' && /^点击下方/.test(block.text))) {
+    throw new Error('底部推广提示未清理');
+  }
   const videos = detail.blocks.filter((block) => block.type === 'video').length;
   const images = detail.blocks.filter((block) => block.type === 'image').length;
   return `id=${detailId}，${String(detail.title).slice(0, 22)}，文字/图片/视频=${detail.blocks.length}/${images}/${videos}`;
 });
 
+let authorUrl = '';
+let authorTotalPages = 0;
 if (detail) {
   await step('作者主页（详情 → 作者作品列表）', async () => {
     if (!detail.authorSearch?.url) throw new Error('详情没有作者主页链接');
@@ -176,6 +181,8 @@ if (detail) {
     }
     const first = await ctx.searchLink(resolved.url, {page: 1});
     if (!first.items.length) throw new Error('作者主页没有作品');
+    authorUrl = resolved.url;
+    authorTotalPages = first.totalPages || 1;
     let note = `${first.items.length} 条，hasNext=${first.hasNext}`;
     if (first.hasNext) {
       const second = await ctx.searchLink(resolved.url, {page: 2});
@@ -183,6 +190,26 @@ if (detail) {
       note += `，p2 ${second.items.length} 条`;
     }
     return note;
+  });
+
+  await step('作者主页升序（站点设置）', async () => {
+    if (!authorUrl) throw new Error('没有作者主页地址');
+    if (authorTotalPages <= 1) return '只有一页，跳过升序翻页';
+    const descLast = await ctx.searchLink(authorUrl, {page: authorTotalPages});
+    const previous = ctx.config;
+    ctx.config = {...(previous || {}), authorOrder: 'asc'};
+    try {
+      const first = await ctx.searchLink(authorUrl, {page: 1});
+      const expected = [...descLast.items].reverse().map((item) => item.id).join(',');
+      const actual = first.items.map((item) => item.id).join(',');
+      if (!actual || actual !== expected) throw new Error('升序首屏与站点末页反向顺序不一致');
+      if (first.hasNext !== (authorTotalPages > 1)) throw new Error('升序首屏 hasNext 错误');
+      const second = await ctx.searchLink(authorUrl, {page: 2});
+      if (!second.items.length) throw new Error('升序第二屏没有作品');
+      return `总页数=${authorTotalPages}，升序首屏 ${first.items.length} 条，第二屏 ${second.items.length} 条`;
+    } finally {
+      ctx.config = previous;
+    }
   });
 
   await step('封面可取且能解密', async () => {
