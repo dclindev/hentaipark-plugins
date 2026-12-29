@@ -7,6 +7,7 @@
  * 搜索与链接直达、正文顺序（文字/图片/视频）、公告页兜底、封面与加密声明、index.json 同步。
  */
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadPlugin, parseDoc, belongs, createStore, createHttp } from '../tools/harness.mjs';
@@ -129,6 +130,19 @@ const TAGS_HTML = `<!doctype html><html><body>
 <a href="/tag/%E5%90%8E%E5%85%A5/">后入(2365)</a>
 </body></html>`;
 
+const CHALLENGE_SEED = '0123456789abcdef01234567';
+const CHALLENGE_SEED_2 = '89abcdef0123456789abcdef';
+const CHALLENGE_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>Loading</title></head><body>
+<script>
+/* 站点 2026-12 启用的工作量验证页（结构照实测页面，种子换成本地固定值）。 */
+var c="${CHALLENGE_SEED}",n=0,r=0,t=Date.now();
+try{var v=(sessionStorage.getItem("hjchn")||"0|0").split("|");}catch(e){}
+for(;n<50000000;n++){if(sha256(c+":"+n).slice(0,3)==="000")break;}
+document.cookie="hjv="+n; path=/; max-age=86400; SameSite=Lax"+(location.protocol==="https:"?"; Secure":"");
+location.reload();
+</script></body></html>`;
+const challengeHtml = (seed) => CHALLENGE_HTML.replace(CHALLENGE_SEED, seed);
+
 const detailDoc = parseDoc(DETAIL_HTML);
 const listDoc = parseDoc(LIST_HTML);
 const withDoc = (doc, extra = {}) => ({...ctx, document: async () => doc, ...extra});
@@ -236,6 +250,47 @@ await check('自动探测：全部失败抛 NETWORK', async () => {
     code = err.code;
   }
   assert(code === 'NETWORK', `期望 NETWORK，实际 ${code || '未抛错'}`);
+});
+
+await check('访问验证：识别 Loading 工作量验证页，普通页面不误判', () => {
+  assert(ctx.challengeOf(CHALLENGE_HTML) === CHALLENGE_SEED, '未提取挑战种子');
+  assert(ctx.challengeOf(LIST_HTML) === '', '普通列表页被误判为验证页');
+  assert(ctx.challengeOf('<html><head><title>Just a moment...</title></head></html>') === '', '其它验证页被误判为站点工作量验证');
+});
+
+await check('访问验证：种子切换时连续重算 nonce、更新 hjv Cookie，探活恢复', async () => {
+  let challenges = 0;
+  let rootRequests = 0;
+  const nodeSeeds = [CHALLENGE_SEED, CHALLENGE_SEED_2, CHALLENGE_SEED_2];
+  const http = createHttp(async (url, opts) => {
+    const target = new URL(url);
+    if (target.origin !== SITE) throw new Error('offline');
+    if (target.pathname !== '/') return new Response('<html><body></body></html>', {status: 200, headers: {'Content-Type': 'text/html'}});
+    const nodeSeed = nodeSeeds[Math.min(rootRequests, nodeSeeds.length - 1)];
+    rootRequests += 1;
+    const cookie = String(opts.headers?.Cookie || '');
+    const nonce = /(?:^|;\s*)hjv=(\d+)/.exec(cookie)?.[1] || '';
+    const valid = nonce !== '' && createHash('sha256').update(`${nodeSeed}:${nonce}`).digest('hex').startsWith('000');
+    if (!valid) {
+      challenges += 1;
+      return new Response(challengeHtml(nodeSeed), {status: 403, headers: {'Content-Type': 'text/html; charset=utf-8'}});
+    }
+    return new Response(LIST_HTML, {status: 200, headers: {'Content-Type': 'text/html; charset=utf-8'}});
+  });
+  const cookies = {
+    async get(url) { return http.getCookies(url); },
+    async set(url, values) { http.setCookies(url, values); },
+    async clear(url) { http.clearCookies(url); },
+  };
+  const store = createStore();
+  const base = await ctx.base.call({...ctx, _base: '', store, http, cookies});
+  assert(base === SITE, `实际 ${base}`);
+  assert(store.box.origin === SITE, 'store 未记住镜像');
+  assert(challenges === 2, `应连续处理两轮挑战，实际 ${challenges}`);
+  assert(rootRequests === 3, `首页共请求 3 次（两次挑战 + 一次成功），实际 ${rootRequests}`);
+  const saved = http.getCookies(SITE + '/').hjv || '';
+  assert(saved !== '', 'hjv Cookie 未保存');
+  assert(createHash('sha256').update(`${CHALLENGE_SEED_2}:${saved}`).digest('hex').startsWith('000'), '保存的 nonce 不满足最新种子的 000 前缀');
 });
 
 await check('地址页刷新：只收镜像家族地址并记入 store', async () => {

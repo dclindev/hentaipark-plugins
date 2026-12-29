@@ -4,6 +4,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { createContext, runInContext } from 'node:vm';
+import { createHash } from 'node:crypto';
 import { parseHTML } from 'linkedom';
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
@@ -62,18 +63,99 @@ export function createStore(initial = {}) {
 
 /** 近似 App 的 this.http：params 拼接、可选手动 30x、统一 body/text/json。 */
 export function createHttp(fetchImpl = fetch) {
+  let jar = [];
+
+  function recordsFor(url) {
+    const target = new URL(url);
+    const host = target.hostname.toLowerCase();
+    const now = Date.now();
+    const pathMatches = (cookiePath, requestPath) =>
+      cookiePath === '/' || requestPath === cookiePath ||
+      requestPath.startsWith(cookiePath.endsWith('/') ? cookiePath : `${cookiePath}/`);
+    return jar.filter((cookie) => {
+      if (cookie.expires <= now) return false;
+      if (cookie.secure && target.protocol !== 'https:') return false;
+      const hostMatches = cookie.hostOnly
+        ? host === cookie.domain
+        : host === cookie.domain || host.endsWith(`.${cookie.domain}`);
+      return hostMatches && pathMatches(cookie.path, target.pathname || '/');
+    });
+  }
+
+  function saveCookies(url, values) {
+    const target = new URL(url);
+    const host = target.hostname.toLowerCase();
+    for (const [name, value] of Object.entries(values || {})) {
+      if (!name || typeof value !== 'string' || /[\r\n;]/.test(name + value)) continue;
+      const old = jar.find((cookie) => cookie.name === name && cookie.domain === host &&
+        cookie.path === '/' && cookie.hostOnly);
+      if (old) old.value = value;
+      else jar.push({name, value, domain: host, path: '/', hostOnly: true, secure: target.protocol === 'https:', expires: Infinity});
+    }
+  }
+
+  function absorbSetCookie(header, url) {
+    const target = new URL(url);
+    const [pair, ...attributes] = String(header || '').split(';');
+    const index = pair.indexOf('=');
+    if (index <= 0) return;
+    const cookie = {
+      name: pair.slice(0, index).trim(),
+      value: pair.slice(index + 1).trim(),
+      domain: target.hostname.toLowerCase(),
+      path: '/',
+      hostOnly: true,
+      secure: false,
+      expires: Infinity,
+    };
+    for (const attribute of attributes) {
+      const [rawKey, ...rest] = attribute.trim().split('=');
+      const key = rawKey.toLowerCase();
+      const value = rest.join('=');
+      if (key === 'domain' && value) {
+        cookie.domain = value.replace(/^\./, '').toLowerCase();
+        cookie.hostOnly = false;
+      } else if (key === 'path' && value) cookie.path = value;
+      else if (key === 'secure') cookie.secure = true;
+      else if (key === 'max-age' && Number.isFinite(Number(value))) cookie.expires = Date.now() + Number(value) * 1000;
+      else if (key === 'expires') {
+        const time = Date.parse(value);
+        if (Number.isFinite(time)) cookie.expires = time;
+      }
+    }
+    if (!cookie.name || cookie.expires <= Date.now()) return;
+    jar = jar.filter((old) => !(old.name === cookie.name && old.domain === cookie.domain &&
+      old.path === cookie.path && old.hostOnly === cookie.hostOnly));
+    jar.push(cookie);
+  }
+
   return {
+    setCookies: saveCookies,
+    getCookies(url) {
+      const result = {};
+      for (const cookie of recordsFor(url)) result[cookie.name] = cookie.value;
+      return result;
+    },
+    clearCookies(url) {
+      const host = new URL(url).hostname.toLowerCase();
+      jar = jar.filter((cookie) => !(host === cookie.domain || host.endsWith(`.${cookie.domain}`)));
+    },
     async get(url, opts = {}) {
       const target = new URL(url);
       for (const [key, value] of Object.entries(opts.params || {})) {
         target.searchParams.set(key, String(value));
       }
       const headers = {'User-Agent': UA, ...(opts.headers || {})};
+      if (!Object.keys(headers).some((key) => key.toLowerCase() === 'cookie')) {
+        const cookie = recordsFor(target).map((entry) => `${entry.name}=${entry.value}`).join('; ');
+        if (cookie) headers.Cookie = cookie;
+      }
       const res = await fetchImpl(target, {
         headers,
         redirect: opts.followRedirects === false ? 'manual' : 'follow',
         signal: AbortSignal.timeout(opts.timeout || 20000),
       });
+      for (const header of res.headers.getSetCookie?.() || []) absorbSetCookie(header, target);
       const body = await res.text();
       const responseHeaders = {};
       res.headers.forEach((value, key) => { responseHeaders[key.toLowerCase()] = value; });
@@ -105,7 +187,11 @@ export function loadPlugin(file) {
     html: htmlApi,
     url: urlApi,
     utils: {},
-    crypto: {},
+    crypto: {
+      async sha256Hex(text) {
+        return createHash('sha256').update(String(text), 'utf8').digest('hex');
+      },
+    },
   };
   const sandbox = {
     Park,
@@ -133,8 +219,13 @@ export function loadPlugin(file) {
   if (!manifest) throw new Error(`插件没有调用 Park.register：${file}`);
   const store = createStore();
   const http = createHttp();
-  const ctx = {...manifest, _base: '', store, http, log: (entry) => logs.push(entry)};
-  return {manifest, ctx, store, http, logs, Park};
+  const cookies = {
+    async get(url) { return http.getCookies(url); },
+    async set(url, values) { http.setCookies(url, values); },
+    async clear(url) { http.clearCookies(url); },
+  };
+  const ctx = {...manifest, _base: '', store, http, cookies, log: (entry) => logs.push(entry)};
+  return {manifest, ctx, store, http, cookies, logs, Park};
 }
 
 /** 把 HTML 解析成带 __origin 的文档。 */

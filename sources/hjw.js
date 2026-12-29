@@ -21,12 +21,18 @@
  *
  * 视频：.videoplayer 的 data-config.video.url 是带 auth_key 的 m3u8，
  * 播放地址有时效，videos() 每次重新取详情解析。
+ *
+ * 访问验证：2026-12-29 起主域对无 JS 请求返回 403「Loading」页。页面脚本要求
+ * 计算 sha256(c + ":" + n) 以 "000" 开头的 nonce，并写入 Cookie hjv。插件用
+ * Park.crypto.sha256Hex 原生计算，通过 this.cookies 保存后重试；Cookie 过期时
+ * getPage() 会重新完成验证。
  */
 const SITE = 'https://haijiaowang.com';
 const IMG_KEY = 'f5d965df75336270';
 const IMG_IV = '97b60394abc2fbe1';
 const FAMILY = /^(?:www\.)?(?:haijiaowang|hjw01|hjwang\d+)\.com$/;
 const catalogCache = new Map();
+const proofCache = new Map();
 const text = (node) => {
   if (!node) return '';
   const value = Park.html && typeof Park.html.text === 'function'
@@ -199,14 +205,14 @@ Park.register({
       '该内容没有可播放的视频': 'لا يحتوي هذا المحتوى على فيديو قابل للتشغيل',
     },
   },
-  key: 'hjw', name: '海角网', version: '0.0.1', minAppVersion: '0.13.6',
+  key: 'hjw', name: '海角网', version: '0.0.2', minAppVersion: '0.13.6',
   type: 'article', category: 'feed',
   color: '#D6434B',
   description: '海角网吃瓜图文，支持分类、标签、搜索与视频',
   homepage: SITE,
   domains: ['haijiaowang.com', 'hjw01.com', 'hjwang28.com', 'hjwang47.com', 'hjwang48.com'],
   language: 'zh',
-  network: {mode: 'auto', vpnHint: true},
+  network: {mode: 'native', vpnHint: true},
   /*
    * 权限声明必须用稳定主域：镜像换号（hjwang49.com 之类）不在 domains 内，
    * App 会拒绝整个媒体会话。session 范围内的媒体 URL 由本次播放逐跳授权。
@@ -246,6 +252,62 @@ Park.register({
     return FAMILY.test(url.hostname.toLowerCase()) ? url.origin : '';
   },
 
+  /* 识别站点的 JS 工作量验证页，返回种子 c；普通 403 或其它验证页返回空串。 */
+  challengeOf(html) {
+    if (typeof html !== 'string' || html.length < 160 || html.length > 16384) return '';
+    if (!/<title>\s*Loading\s*<\/title>/i.test(html) ||
+        !/document\.cookie\s*=\s*["']hjv=["']\s*\+\s*n/.test(html) ||
+        !/sha256\(c\+":"\+n\)\.slice\(0,3\)==="000"/.test(html)) return '';
+    const match = /var\s+c\s*=\s*["']([0-9a-f]{16,128})["']/.exec(html);
+    return match ? match[1] : '';
+  },
+
+  /* 批量调用原生 SHA-256，找到第一个使十六进制摘要以 000 开头的 n。 */
+  async proofNonce(seed) {
+    const hash = Park.crypto && Park.crypto.sha256Hex;
+    if (typeof hash !== 'function' || !/^[0-9a-f]{16,128}$/i.test(String(seed || ''))) return '';
+    const limit = 50000000;
+    const batch = 128;
+    try {
+      for (let start = 0; start < limit; start += batch) {
+        const end = Math.min(start + batch, limit);
+        const pending = [];
+        for (let n = start; n < end; n++) pending.push(Promise.resolve(hash(`${seed}:${n}`)));
+        const hashes = await Promise.all(pending);
+        for (let i = 0; i < hashes.length; i++) {
+          if (typeof hashes[i] === 'string' && hashes[i].toLowerCase().startsWith('000')) {
+            return String(start + i);
+          }
+        }
+      }
+    } catch (_) { /* 原生哈希不可用时按普通 403 处理。 */ }
+    return '';
+  },
+
+  /* 发起 GET；遇到站点工作量验证时先写 hjv Cookie，再原样重试。
+     站点轮换验证种子或负载均衡落到不同节点时，最多重试 8 次；同一 seed 的 nonce 缓存复用。 */
+  async getPage(origin, path, options = {}) {
+    const url = origin + path;
+    let res;
+    for (let attempt = 0; attempt < 9; attempt++) {
+      res = await this.http.get(url, options);
+      if (res.status !== 403 || attempt === 8) return res;
+      const seed = this.challengeOf(this.bodyOf(res));
+      if (!seed) return res;
+      let nonce = proofCache.get(seed) || '';
+      if (!nonce) {
+        nonce = await this.proofNonce(seed);
+        if (nonce) {
+          if (proofCache.size >= 16) proofCache.delete(proofCache.keys().next().value);
+          proofCache.set(seed, nonce);
+        }
+      }
+      if (!nonce || !this.cookies || typeof this.cookies.set !== 'function') return res;
+      await this.cookies.set(origin + '/', {hjv: nonce});
+    }
+    return res;
+  },
+
   isSite(html) {
     return typeof html === 'string' && html.length > 0 && html.length <= 4194304 &&
       /xqbj-(?:main|header|list)/.test(html) && /\/archives\/\d+\//.test(html);
@@ -264,7 +326,7 @@ Park.register({
     let target = this.hostOfOrigin(origin);
     for (let hop = 0; target && hop < 3; hop++) {
       try {
-        const res = await this.http.get(`${target}/`, {
+        const res = await this.getPage(target, '/', {
           headers: {Accept: 'text/html'},
           timeout: 12000,
           followRedirects: false,
@@ -367,7 +429,7 @@ Park.register({
   /* 官方 /hjdl.html 是持续更新的地址发布页，只从中取镜像家族内的地址。 */
   async refreshMirrors(origin) {
     try {
-      const res = await this.http.get(`${origin}/hjdl.html`, {
+      const res = await this.getPage(origin, '/hjdl.html', {
         headers: {Accept: 'text/html'},
         timeout: 8000,
       });
@@ -392,7 +454,7 @@ Park.register({
   // ---- 页面与列表 ---------------------------------------------------
   async document(path) {
     const base = await this.base();
-    const res = await this.http.get(base + path, {
+    const res = await this.getPage(base, path, {
       headers: {Referer: base + '/', Accept: 'text/html'},
       timeout: 25000,
     });

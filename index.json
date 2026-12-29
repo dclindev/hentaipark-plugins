@@ -5,13 +5,13 @@
     {
       "key": "hjw",
       "name": "海角网",
-      "version": "0.0.1",
+      "version": "0.0.2",
       "minAppVersion": "0.13.6",
       "type": "article",
       "category": "feed",
       "description": "海角网吃瓜图文，支持分类、标签、搜索与视频",
       "file": "sources/hjw.js",
-      "sha256": "eeb02aad5d9bd50c74512e60cd7428720e76d2507feff81f1ccfbf31faebdbbd",
+      "sha256": "4d47cfb6ad20fcae3fc350b1b2952ba824eecebcbcaf9f588d6a98523a134f70",
       "apiVersion": 2
     },
     {
