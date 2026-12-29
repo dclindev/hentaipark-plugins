@@ -6,7 +6,7 @@
  *   node tools/probe-hjw.mjs --id 199732    # 指定帖子
  *
  * 检查项：镜像探活 + 地址页刷新 → 首页 → 分类分页 → 标签 → 文章搜索 → 详情 →
- * 封面解密（AES-CBC 解出 JPEG/PNG）→ 播放直链 → 媒体权限 → m3u8 可达。
+ * 作者主页 → 封面解密（AES-CBC 解出 JPEG/PNG）→ 播放直链 → 媒体权限 → m3u8 可达。
  * 任何一项失败退出码 1，适合放进 CI 或手动巡检。
  */
 import { readFileSync } from 'node:fs';
@@ -168,6 +168,23 @@ const detailNote = await step('详情（自动选带视频的帖子）', async (
 });
 
 if (detail) {
+  await step('作者主页（详情 → 作者作品列表）', async () => {
+    if (!detail.authorSearch?.url) throw new Error('详情没有作者主页链接');
+    const resolved = ctx.resolveContentLink(detail.authorSearch.url);
+    if (!resolved || resolved.type !== 'search' || resolved.url !== detail.authorSearch.url) {
+      throw new Error('作者主页链接无法识别');
+    }
+    const first = await ctx.searchLink(resolved.url, {page: 1});
+    if (!first.items.length) throw new Error('作者主页没有作品');
+    let note = `${first.items.length} 条，hasNext=${first.hasNext}`;
+    if (first.hasNext) {
+      const second = await ctx.searchLink(resolved.url, {page: 2});
+      if (!second.items.length) throw new Error('作者主页第二页没有作品');
+      note += `，p2 ${second.items.length} 条`;
+    }
+    return note;
+  });
+
   await step('封面可取且能解密', async () => {
     if (!detail.cover) throw new Error('详情没有封面');
     const {ok, status, bytes} = await fetchBytes(detail.cover, manifest.imageHeaders || {});

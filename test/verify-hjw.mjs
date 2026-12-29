@@ -4,7 +4,7 @@
  *   node test/verify-hjw.mjs
  *
  * 覆盖：清单与媒体权限、镜像探活与地址页刷新、列表卡片、分页、分类/标签目录、
- * 搜索与链接直达、正文顺序（文字/图片/视频）、公告页兜底、封面与加密声明、index.json 同步。
+ * 搜索与链接直达、作者主页、正文顺序（文字/图片/视频）、公告页兜底、封面与加密声明、index.json 同步。
  */
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
@@ -364,13 +364,28 @@ await check('搜索：文章搜索路径与分页', async () => {
   assert(empty.items.length === 0 && empty.hasNext === false, '空关键词未返回空列表');
 });
 
-await check('链接直达：标签/分类链接按原路径分页，站外链接拒绝', async () => {
+await check('作者主页：resolveContentLink 只识别声明家族内的作者页', () => {
+  const current = ctx.resolveContentLink.call(ctx, 'https://www.hjw01.com/author/930995/new/');
+  assert(current?.type === 'search' && current.url === SITE + '/author/930995/new/', JSON.stringify(current));
+  const hot = ctx.resolveContentLink.call(ctx, SITE + '/author/930995/hot/');
+  assert(hot?.type === 'search' && hot.url === SITE + '/author/930995/hot/', JSON.stringify(hot));
+  assert(ctx.resolveContentLink.call(ctx, 'https://evil.example/author/930995/new/') === null, '站外作者页未拒绝');
+  assert(ctx.resolveContentLink.call(ctx, SITE + '/author/930995/new/?x=1') === null, '带查询参数未拒绝');
+  assert(ctx.resolveContentLink.call(ctx, SITE + '/archives/199732/') === null, '非作者页应返回 null');
+});
+
+await check('链接直达：标签 / 分类 / 作者链接按原路径分页，站外链接拒绝', async () => {
   const seen = [];
   const obj = {...ctx, document: async (path) => { seen.push(path); return listDoc; }};
   await ctx.searchLink.call(obj, 'https://haijiaowang.com/tag/%E5%90%8E%E5%85%A5/2/', {page: 1});
   assert(seen[0] === '/tag/%E5%90%8E%E5%85%A5/', `path=${seen[0]}`);
   await ctx.searchLink.call(obj, 'https://www.hjw01.com/category/hjcg/', {page: 3});
   assert(seen[1] === '/category/hjcg/3/', `path=${seen[1]}`);
+  const author = await ctx.searchLink.call(obj, 'https://www.hjw01.com/author/930995/new/', {page: 2});
+  assert(seen[2] === '/author/930995/new/page/2/', `path=${seen[2]}`);
+  assert(author.items.length === 2 && author.page === 2, '作者页未复用列表卡片解析');
+  await ctx.searchLink.call(obj, SITE + '/author/930995/hot/', {page: 1});
+  assert(seen[3] === '/author/930995/hot/', `path=${seen[3]}`);
   let code = '';
   try { await ctx.searchLink.call(obj, 'https://evil.example/tag/x/', {page: 1}); } catch (err) { code = err.code; }
   assert(code === 'CONFIG', `站外链接应拒绝，实际 ${code || '未抛错'}`);
@@ -436,6 +451,7 @@ await check('详情：标题 / 正文 / 封面 / 作者 / 标签 / 日期 / 浏�
   assert(detail.blocks.length === 7, `blocks=${detail.blocks.length}`);
   assert(detail.cover === 'https://pic.example.com/1.jpeg', detail.cover);
   assert(detail.authors[0] === '反差吃瓜', detail.authors);
+  assert(detail.authorSearch?.url === SITE + '/author/930995/new/', JSON.stringify(detail.authorSearch));
   assert(detail.tags.join(',') === '后入,反差', detail.tags);
   assert(detail.tagLinks[0].url === SITE + '/tag/%E5%90%8E%E5%85%A5/', detail.tagLinks[0].url);
   assert(detail.uploaded === '2026-12-11 16:30:00', detail.uploaded);

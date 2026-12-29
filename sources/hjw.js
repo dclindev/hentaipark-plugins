@@ -26,6 +26,9 @@
  * 计算 sha256(c + ":" + n) 以 "000" 开头的 nonce，并写入 Cookie hjv。插件用
  * Park.crypto.sha256Hex 原生计算，通过 this.cookies 保存后重试；Cookie 过期时
  * getPage() 会重新完成验证。
+ *
+ * 作者主页：详情 .novel-info 的作者链接输出 authorSearch；resolveContentLink
+ * 识别 /author/<id>/new|hot/，searchLink 按 /author/<id>/<tab>/page/N/ 翻页。
  */
 const SITE = 'https://haijiaowang.com';
 const IMG_KEY = 'f5d965df75336270';
@@ -205,7 +208,7 @@ Park.register({
       '该内容没有可播放的视频': 'لا يحتوي هذا المحتوى على فيديو قابل للتشغيل',
     },
   },
-  key: 'hjw', name: '海角网', version: '0.0.2', minAppVersion: '0.13.6',
+  key: 'hjw', name: '海角网', version: '0.0.3', minAppVersion: '0.13.6',
   type: 'article', category: 'feed',
   color: '#D6434B',
   description: '海角网吃瓜图文，支持分类、标签、搜索与视频',
@@ -750,16 +753,39 @@ Park.register({
     return this.cards(await this.document(path), page);
   },
 
+  /* 只认本站镜像家族下的作者页，返回规范路径 /author/<id>/new|hot/；可分页地址先剥掉 /page/N/。 */
+  authorPathOf(value, base = SITE) {
+    let url;
+    try {
+      url = new URL(String(value || ''), base);
+    } catch (_) {
+      return '';
+    }
+    if (!this.hostOfOrigin(url.origin) || url.search || url.hash) return '';
+    const path = url.pathname.replace(/\/page\/\d+\/$/, '/');
+    const match = /^\/author\/([1-9]\d{0,8})\/(new|hot)\/$/.exec(path);
+    return match ? `/author/${match[1]}/${match[2]}/` : '';
+  },
+
+  resolveContentLink(value) {
+    const path = this.authorPathOf(value);
+    return path ? {type: 'search', url: SITE + path} : null;
+  },
+
   async searchLink(value, {page = 1} = {}) {
     page = this.pageOf(page);
-    let path = '';
+    let url;
     try {
-      const url = new URL(String(value || ''), SITE);
+      url = new URL(String(value || ''), SITE);
       if (!this.hostOfOrigin(url.origin) || url.search || url.hash) throw new Error('blocked');
-      path = url.pathname.replace(/\/\d+\/$/, '/');
     } catch (_) {
       throw Park.error('CONFIG', '访问受限');
     }
+    const authorPath = this.authorPathOf(url.href);
+    if (authorPath) {
+      return this.cards(await this.document(authorPath + (page === 1 ? '' : `page/${page}/`)), page);
+    }
+    const path = url.pathname.replace(/\/\d+\/$/, '/');
     if (!/^\/(?:tag|category)\/[^/]+\/$/.test(path)) throw Park.error('CONFIG', '访问受限');
     return this.cards(await this.document(path + (page === 1 ? '' : `${page}/`)), page);
   },
@@ -862,8 +888,10 @@ Park.register({
     const images = blocks.filter((block) => block.type === 'image').map((block) => block.url);
     const info = text(doc.querySelector('.detail-info-desc'));
     const uploaded = (/(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})/.exec(info) || [])[1] || '';
+    const authorAnchor = doc.querySelector('.novel-info a[href*="/author/"]');
     const author = text(doc.querySelector('.novel-info a[href*="/author/"] h2')) ||
       text(doc.querySelector('.novel-info h2'));
+    const authorPath = authorAnchor ? this.authorPathOf(authorAnchor.getAttribute('href'), base) : '';
 
     const tagLinks = [];
     for (const node of doc.querySelectorAll('.tags-group2 a[href*="/tag/"]')) {
@@ -907,6 +935,7 @@ Park.register({
       mediaKind: 'article',
       url: `${base}${path}`,
       authors: author ? [author] : [],
+      ...(author && authorPath ? {authorSearch: {url: SITE + authorPath}} : {}),
       tags: tagLinks.map((tag) => tag.name),
       tagLinks,
       uploaded: uploaded || undefined,
